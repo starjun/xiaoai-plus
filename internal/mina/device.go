@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 )
 
 // Device: mina device_list 条目 (字段名按 miservice Py device2hardware 映射;
@@ -15,15 +16,34 @@ type Device struct {
 	Name             string `json:"name"`
 	Nickname         string `json:"nickname"`
 	// did: miot 数字 ID (如 config.device.did 所填值), 跨接口用
+	// M10 实测 (2026-11-28 device_list raw 考据): v2 接口实际字段名是 miotDID
+	// (字符串), "did" 字段恒为 0 —— M1 验收 "did 为空" 悬案在此收口。
 	MiDID    json.Number `json:"did"`
+	MiotDID  json.Number `json:"miotDID"`
 	Presence string      `json:"presence"`
 }
 
+// DID: 归一化 did (miotDID 优先, 旧 did 字段兜底; "0"/空按无值处理)
+func (d Device) DID() string {
+	if s := d.MiotDID.String(); s != "" && s != "0" {
+		return s
+	}
+	if s := d.MiDID.String(); s != "" && s != "0" {
+		return s
+	}
+	return ""
+}
+
 // DeviceList: GET /admin/v2/device_list?master=0
+// M10: raw 落日志一行 (非敏感: 仅设备字段; 用于 did 字段名考据 —— M1 验收
+// 实锤响应 did 为空, 真名可能是 miDid 变体, 按日志再适配)
 func (c *Client) DeviceList(ctx context.Context) ([]Device, error) {
 	raw, err := c.do(ctx, apiBase+"/admin/v2/device_list?master=0", nil, c.deviceID)
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > 0 {
+		log.Printf("[mina] device_list raw: %s", truncate(raw, 800))
 	}
 	var env struct {
 		Code int      `json:"code"`
@@ -47,7 +67,7 @@ func FindByHardware(ds []Device, hw string) *Device {
 
 func FindByDID(ds []Device, did string) *Device {
 	for i := range ds {
-		if ds[i].MiDID.String() == did {
+		if ds[i].DID() == did {
 			return &ds[i]
 		}
 	}

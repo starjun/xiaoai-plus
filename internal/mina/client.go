@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,8 +24,10 @@ const (
 var ErrAuth = errors.New("mina: auth error (token expired, need QR relogin)")
 
 // Client: MiNA HTTP 客户端; deviceID 即 cookie 的 deviceId (轮询/推流按设备覆写)
+// M10: token 可运行期热换 (QR 扫码成功后 SetToken, 无需重启进程)
 type Client struct {
 	hc       *http.Client
+	tmu      sync.RWMutex
 	token    *Token
 	deviceID string
 }
@@ -39,10 +42,31 @@ func NewClient(t *Token, deviceID string) *Client {
 	}
 }
 
+// SetToken: 运行期热换凭据 (扫码绑定/续期完成时调; deviceId 须与 serviceToken
+// 同源生成, 故一并覆写 —— 两者在小米后端是配对校验的)
+func (c *Client) SetToken(t *Token) {
+	if t == nil {
+		return
+	}
+	c.tmu.Lock()
+	defer c.tmu.Unlock()
+	c.token = t
+	c.deviceID = t.DeviceID
+}
+
+// Token: 当前凭据快照 (nil 保护)
+func (c *Client) Token() *Token {
+	c.tmu.RLock()
+	defer c.tmu.RUnlock()
+	return c.token
+}
+
 func (c *Client) cookie(deviceID string) string {
 	if deviceID == "" {
 		deviceID = c.deviceID
 	}
+	c.tmu.RLock()
+	defer c.tmu.RUnlock()
 	return fmt.Sprintf(cookiesFmt, deviceID, c.token.ServiceToken, c.token.UserID)
 }
 

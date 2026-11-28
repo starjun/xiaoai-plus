@@ -47,36 +47,52 @@ func main() {
 
 	// M7: 热状态容器 —— 管理页改配置/开关即时生效, 无需重启
 	state := admin.NewState(cfg)
+	// M10: 扫码登录器 —— auth.json 固定住 xiaoai-plus/state/ (TokenPaths[0] 同源)
+	passport := mina.NewPassport(filepath.Join(filepath.Dir(config.Path()), "state", "auth.json"))
 	log.Printf("admin: 状态容器就绪 (场景数=%d active=%q music=%v ai=%v)",
 		len(cfg.Scenarios), cfg.ActiveScn, cfg.Services.Music, cfg.Services.AI)
 
-	tok, err := mina.LoadToken("~/.mi.token", "~/xiaoai_stack/xiaomusic/conf/auth.json")
-	if err != nil {
-		log.Fatalf("token: %v", err)
+	// M10: token 软失败 —— 过期/缺失不再杀进程 (launchd 崩溃循环空窗的根因之一),
+	// 转待绑定模式: 配置/管理/扫码面全活着, 轮询与播放挂起, 绑定+重启后接管。
+	tok, tokErr := mina.LoadToken(mina.TokenPaths()...)
+	if tokErr != nil {
+		tok = &mina.Token{DeviceID: mina.RandDeviceID16()}
 	}
 	ctx0, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	cl := mina.NewClient(tok, "")
+	if tokErr != nil {
+		log.Printf("token: %v — 待绑定模式: 打开 http://<本机IP>:%d/admin 扫码绑定 (米家App)",
+			tokErr, cfg.Stream.Port)
+	}
 
-	devices, err := cl.DeviceList(ctx0)
-	if err != nil {
-		log.Fatalf("device_list: %v", err)
-	}
-	// 目标设备从私有 config.json 读 (did/hardware) — 源码零个人信息
-	if cfg.Device.Did == "" && cfg.Device.Hardware == "" {
-		log.Fatalf("config.device 未配置: 请在 config.json 填 device.did / device.hardware (mina DeviceList 可查)")
-	}
+	var devices []mina.Device
 	var dev *mina.Device
-	for i := range devices {
-		if (cfg.Device.Hardware != "" && devices[i].Hardware == cfg.Device.Hardware) ||
-			(cfg.Device.Did != "" && devices[i].MiDID.String() == cfg.Device.Did) {
-			dev = &devices[i]
+	if tokErr == nil {
+		list, err := cl.DeviceList(ctx0)
+		if err != nil {
+			log.Printf("device_list: %v — 判定凭据失效, 转待绑定模式 (管理页重新扫码)", err)
+			tokErr = err // 统一走待绑定
+		} else {
+			devices = list
 		}
 	}
-	if dev == nil {
-		log.Fatalf("未找到目标设备 (hardware=%q did=%q) — 请核对 config.device", cfg.Device.Hardware, cfg.Device.Did)
+	if dev == nil && devices != nil {
+		// 目标设备从私有 config.json 读 (did/hardware) — 源码零个人信息
+		if cfg.Device.Did == "" && cfg.Device.Hardware == "" {
+			log.Fatalf("config.device 未配置: 请在 config.json 填 device.did / device.hardware (admin /api/devices 可查)")
+		}
+		for i := range devices {
+			if (cfg.Device.Hardware != "" && devices[i].Hardware == cfg.Device.Hardware) ||
+				(cfg.Device.Did != "" && devices[i].DID() == cfg.Device.Did) {
+				dev = &devices[i]
+			}
+		}
+		if dev == nil {
+			log.Fatalf("未找到目标设备 (hardware=%q did=%q) — 请核对 config.device", cfg.Device.Hardware, cfg.Device.Did)
+		}
+		log.Printf("目标设备: %s (%s online=%s)", dev.Name, dev.Hardware, dev.Presence)
 	}
-	log.Printf("目标设备: %s (%s online=%s)", dev.Name, dev.Hardware, dev.Presence)
 
 	abs, _ := filepath.Abs("assets/silence.mp3")
 	streamHost := cfg.Stream.Host
@@ -99,11 +115,16 @@ func main() {
 			logFile = "" // 尚无日志文件时 /api/logs 自报缺位
 		}
 		admin.Mount(mux, state, admin.Deps{
-			LogFile: logFile,
-			Online:  func() bool { return dev.Presence == "online" }, // 启动时快照
+			LogFile:  logFile,
+			Online:   func() bool { return dev != nil && dev.Presence == "online" }, // 启动时快照
+			Passport: passport,
+			MinaCl:   cl,
 		})
 		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
-		mountV1(mux, pl, state.Cfg().APIToken)
+		// M10: 待绑定模式不挂 v1 (dev nil 会炸播放链; 扫码+重启后自动恢复)
+		if dev != nil {
+			mountV1(mux, pl, state.Cfg().APIToken)
+		}
 		srv := &http.Server{Addr: fmt.Sprintf(":%d", streamPort), Handler: mux}
 		log.Printf("stream+admin server :%d (silence=%s exists=%v) → 管理页 http://<本机IP>:%d/admin",
 			streamPort, abs, fileExists(abs), streamPort)
@@ -114,7 +135,8 @@ func main() {
 	time.Sleep(300 * time.Millisecond) // 端口就绪
 
 	// B案(2026-11-28): 队列断点恢复 — 上次进程若在播, boot 自动接着放。
-	if cfg.Services.Music {
+	// M10: 待绑定 (dev nil) 时跳过 —— Restore 需要音箱侧交互。
+	if cfg.Services.Music && dev != nil {
 		time.Sleep(700 * time.Millisecond) // 给流服务/登录态稍留余量
 		if err := pl.Restore(ctx0); err == nil {
 			// Restore 内部静默处理"无快照" (正常冷启动), 这里只在恢复失败时补日志
@@ -197,6 +219,9 @@ func main() {
 	}
 
 	if *query != "" {
+		if dev == nil {
+			log.Fatalf("待绑定模式不支持自注入: 请先管理页扫码 + 设备后重启服务")
+		}
 		// 多指令依序: "云音乐晴天;下一首;单曲循环" (进程内状态贯穿, 验证控制链)
 		for _, q := range strings.Split(*query, ";") {
 			q = strings.TrimSpace(q)
@@ -215,6 +240,14 @@ func main() {
 
 	// 常驻模式: 无参数 = 正式执行 (launchd 切流后默认形态);
 	// -runtime-sec N 限窗口调试; -shadow 只记录不执行 (迫降判据源)
+	// M10: 待绑定时轮询不跑 (dev nil 防炸), admin 面板活着等扫码。
+	if dev == nil {
+		log.Printf("待绑定模式: 管理页 http://<本机IP>:%d/admin 完成扫码 → 设主设备 → 重启服务后语音链接管",
+			cfg.Stream.Port)
+		<-ctx0.Done() // 挂住等服务终止 (launchd 常驻)
+		log.Print("退出")
+		return
+	}
 	poller := mina.NewPoller(cl, dev.Hardware, dev.DeviceID)
 	if *shadow {
 		poller.OnQuery = func(r mina.Record) error {

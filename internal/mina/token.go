@@ -68,6 +68,18 @@ func LoadToken(paths ...string) (*Token, error) {
 	return nil, fmt.Errorf("no valid token in %v (need serviceToken from micoapi[1] or auth.json)", paths)
 }
 
+// TokenPaths: 登录凭据搜索路径 (M10: QR 产物位最优先, 其后兼容旧生态双位)。
+// state/auth.json  = 本项目 QR 扫码绑定产物 (见 qrauth.go)
+// ~/.mi.token      = xiaogpt/micli 账密产物 (micoapi[1] 为 serviceToken)
+// xiaomusic conf/auth.json = hanxi 扫码生态共享位
+func TokenPaths() []string {
+	return []string{
+		"~/xiaoai_stack/xiaoai-plus/state/auth.json",
+		"~/.mi.token",
+		"~/xiaoai_stack/xiaomusic/conf/auth.json",
+	}
+}
+
 func expandHome(p string) string {
 	if len(p) >= 2 && p[:2] == "~/" {
 		home, _ := os.UserHomeDir()

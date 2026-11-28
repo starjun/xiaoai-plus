@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mac/xiaoai-plus/internal/config"
+	"github.com/mac/xiaoai-plus/internal/mina"
 )
 
 // ErrReject: 请求语义错误 (4xx), 区别于内部错误 (5xx)
@@ -45,6 +46,9 @@ type Deps struct {
 	LogFile string // launchd StandardOutPath, /api/logs 从此 tail
 	// Online(): 设备在线探测 (传 nil 则状态页显示 unknown)
 	Online func() bool
+	// M10 (2026-11-28): 账号绑定 + 音箱探测
+	Passport *mina.Passport // QR 扫码登录器 (auth.json 持有人)
+	MinaCl   *mina.Client   // token 热换目标 + 云端设备列表
 }
 
 // Mount: 把管理后台路由挂到既有 mux (单进程单端口)
@@ -56,6 +60,7 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/services", apiServices(st))
 	mux.HandleFunc("/api/scenarios", apiScenarios(st))
 	mux.HandleFunc("/api/logs", apiLogs(deps))
+	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
 }
 

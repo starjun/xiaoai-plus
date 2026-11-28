@@ -111,6 +111,19 @@
   .unsaved { color: var(--brand); font-size: 12px; font-weight: 600; }
   .hint { font-size: 12px; color: var(--sub); margin-top: 6px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* M10 账号绑定 */
+  #qr-box { text-align:center; padding:14px; border-radius:12px;
+            background:#202226; margin:10px 0; }
+  #qr-img { width:232px; height:232px; border-radius:10px; background:#fff; padding:10px; }
+  .dtable { width:100%; border-collapse:collapse; font-size:13px; margin:10px 0; }
+  .dtable th { text-align:left; color:var(--sub); font-weight:600; padding:6px 8px;
+               border-bottom:1px solid #2a2d31; }
+  .dtable td { padding:6px 8px; border-bottom:1px solid #232528; }
+  .dtable tr.mi td { color: var(--brand); font-weight: 600; }
+  .minibtn { background:#2a2d31; color:#e5e7eb; border:none; border-radius:8px;
+             padding:4px 10px; cursor:pointer; font-size:12px; }
+  .minibtn:hover { background:#3a3e44; }
 </style>
 </head>
 <body>
@@ -128,6 +141,40 @@
     <div class="stat"><b id="st-miss">0</b><span>未匹配</span></div>
     <div class="stat"><b id="st-uptime">0s</b><span>已运行</span></div>
   </div>
+
+  <!-- M10 小米账号 · 音箱绑定 -->
+  <section class="card">
+    <h2>小米账号 · 音箱绑定</h2>
+    <div class="svc">
+      <div class="ic">🔓</div>
+      <div class="meta">
+        <div class="name">账号 <span id="auth-state">加载中</span></div>
+        <div class="desc" id="auth-desc">小米账号凭据决定语音链与云端控制是否可用</div>
+      </div>
+      <button class="btn secondary" id="auth-bind-btn" onclick="startQR()">扫码绑定</button>
+    </div>
+    <div id="qr-box" style="display:none">
+      <img id="qr-img" alt="扫码二维码">
+      <p class="hint">手机「米家」App → 我的 → 右上角 ⊕「扫一扫」对准二维码</p>
+      <p class="hint" id="qr-wait">等待扫码中…（二维码约 2 分钟内有效）</p>
+      <p class="hint" style="display:none"><a id="qr-website" href="#" target="_blank">官方码图片打不开时点此兜底 ↗</a></p>
+    </div>
+
+    <h2 style="margin-top:14px">我的小爱设备（云端）</h2>
+    <p class="hint">小米账号下的音箱列表；选中的那台执行语音口令。<b>did/hardware 以此为准</b>，改名/换机后刷新一下</p>
+    <div id="devlist"><p class="hint">（未绑定或未加载）</p></div>
+    <button class="btn secondary" onclick="loadDevices(true)">刷新设备列表</button>
+
+    <h2 style="margin-top:14px">局域网探测（可选）</h2>
+    <p class="hint">扫描本机所在子网（约 5 秒）；小爱音箱端口全关、云端受控，只能靠 MAC（小米段 3C:BD:3E 等）+ 主机名「miai…」认出来 —— 用于在云端列表里认出哪台是哪台</p>
+    <button class="btn secondary" onclick="lanScan()">扫描局域网</button>
+    <div id="lanlist"></div>
+
+    <div class="grid2" style="margin-top:14px">
+      <span class="hint" style="align-self:center" id="restart-hint">绑定 / 换主设备后需重启一次进程才接管语音链</span>
+      <button class="btn secondary" onclick="restartSvc()"> ⟳ 重启服务</button>
+    </div>
+  </section>
 
   <!-- R1 服务开关 -->
   <section class="card">
@@ -510,6 +557,128 @@ async function saveAI() {
   } catch (e) { toast('保存失败: '+e.message, 3000); }
 }
 
+/* ============ M10 账号绑定 / 音箱探测 ============ */
+async function loadAuth() {
+  try {
+    const d = await api('/api/auth/status');
+    const st = $('auth-state'), de = $('auth-desc');
+    if (d.process_bound) {
+      st.textContent = '已绑定 ✓';
+      let desc = '凭据来源: ' + (d.source || '兼容位');
+      if (d.qr && d.qr.bound) {
+        desc += ` · 登录态剩 ${Math.max(0, d.qr.expire_days).toFixed(0)} 天 (到期前自动续)`;
+      }
+      de.textContent = desc;
+      $('restart-hint').textContent = '当前主设备: ' + ((d.device && d.device.hardware) || '未配置');
+    } else {
+      st.textContent = '未绑定';
+      de.textContent = '扫码后即可列出设备并控制音箱 —— 全程本页完成, 无需命令行';
+    }
+  } catch (e) { $('auth-state').textContent = '查询失败'; }
+}
+
+let qrAbort = null;
+async function startQR() {
+  if (qrAbort) { qrAbort.abort(); qrAbort = null; }
+  const btn = $('auth-bind-btn'); btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    const d = await api('/api/auth/qr/start', { method:'POST' });
+    if (d.refreshed) {
+      toast('账号仍在线, 已静默续期 ✓');
+      await loadAuth(); await loadDevices(true);
+      return;
+    }
+    $('qr-box').style.display = 'block';
+    if (d.qr_png) $('qr-img').src = d.qr_png;
+    if (d.official_qr) {
+      const a = $('qr-website'); a.href = d.official_qr;
+      a.parentElement.style.display = '';
+    }
+    waitQR();
+  } catch (e) {
+    toast('生成二维码失败: ' + e.message, 3200);
+  } finally {
+    btn.disabled = false; btn.textContent = '扫码绑定';
+  }
+}
+
+async function waitQR() {
+  qrAbort = new AbortController();
+  $('qr-wait').textContent = '等待手机扫码…（米家 App 扫一扫）';
+  try {
+    const r = await fetch('/api/auth/qr/wait', { signal: qrAbort.signal });
+    if (!r.ok) throw new Error((await r.text()) || ('HTTP ' + r.status));
+    $('qr-box').style.display = 'none';
+    toast('绑定成功 ✓ 下面挑一台设为主设备', 2600);
+    await loadAuth(); await loadDevices(true);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    $('qr-wait').textContent = '超时未扫: ' + e.message + ' — 点[扫码绑定]重新生成';
+  }
+}
+
+async function loadDevices() {
+  try {
+    const d = await api('/api/devices');
+    const list = d.devices || [];
+    if (!list.length) {
+      $('devlist').innerHTML = '<p class="hint">账号下没有小爱设备 (米家 App 里确认音箱已绑到此账号)</p>';
+      return;
+    }
+    $('devlist').innerHTML =
+      '<table class="dtable"><tr><th>名称</th><th>型号</th><th>did</th><th>状态</th><th></th></tr>' +
+      list.map(v => `
+        <tr class="${v.current ? 'mi' : ''}">
+          <td>${esc(v.name || v.nickname || '-')}</td>
+          <td>${esc(v.hardware || '')}</td>
+          <td title="${esc(String(v.did || ''))}">${esc(String(v.did || '').slice(0, 5))}…</td>
+          <td>${v.presence === 'online' ? '🟢 在线' : '⚪ ' + esc(v.presence || '离线')}</td>
+          <td>${v.current
+            ? '<b>✓ 主设备</b>'
+            : `<button class="minibtn" onclick="useDevice('${esc(String(v.did || ''))}','${esc(v.hardware || '')}')">设为主设备</button>`}</td>
+        </tr>`).join('') + '</table>';
+  } catch (e) {
+    $('devlist').innerHTML = '<p class="hint">列表拉取失败: ' + esc(e.message) + ' （未绑定时先扫码）</p>';
+  }
+}
+
+async function useDevice(did, hw) {
+  if (did === '' || hw === '') return toast('设备缺少 did/hardware, 无法设置');
+  if (!confirm(`把主设备换成 ${hw} ?\n保存后需点 [重启服务] 才接管语音链`)) return;
+  try {
+    await api('/api/device/set', { method:'POST', body: JSON.stringify({ did, hardware: hw }) });
+    toast('已保存 ✓ 记得点 [重启服务] 生效', 2600);
+    loadDevices();
+  } catch (e) { toast('设置失败: ' + e.message, 3000); }
+}
+
+async function lanScan() {
+  $('lanlist').innerHTML = '<p class="hint">扫描中… (子网 /24 全扫, 约 10 秒)</p>';
+  try {
+    const d = await api('/api/lan/scan');
+    const hosts = d.hosts || [];
+    if (!hosts.length) { $('lanlist').innerHTML = '<p class="hint">子网 ' + d.subnet + ' 未发现存活主机</p>'; return; }
+    const rows = hosts.filter(h => h.likely_ai).concat(hosts.filter(h => !h.likely_ai));
+    $('lanlist').innerHTML =
+      '<p class="hint">子网 ' + esc(d.subnet) + ' · ' + hosts.length + ' 台在线 (小米设备置顶高亮; 音箱通常叫 miai…box)</p>' +
+      '<table class="dtable"><tr><th>IP</th><th>MAC</th><th>厂商</th><th>主机名</th></tr>' +
+      rows.map(h => `
+        <tr class="${h.likely_ai ? 'mi' : ''}">
+          <td>${esc(h.ip)}</td><td>${esc(h.mac)}</td>
+          <td>${esc(h.vendor)}</td><td>${esc(h.host || '')}</td>
+        </tr>`).join('') + '</table>';
+  } catch (e) { $('lanlist').innerHTML = '<p class="hint">扫描失败: ' + esc(e.message) + '</p>'; }
+}
+
+async function restartSvc() {
+  if (!confirm('重启服务会中断当前播放, launchd 约 3 秒自动拉回。\n继续?')) return;
+  try {
+    await api('/api/restart', { method:'POST' });
+    toast('重启中… 4 秒后本页自动刷新');
+    setTimeout(() => location.reload(), 4000);
+  } catch (e) { toast('重启指令失败: ' + e.message, 3000); }
+}
+
 /* ============ 日志 ============ */
 async function loadLogs() {
   try {
@@ -536,6 +705,7 @@ window.addEventListener('beforeunload', e => {
 });
 (async () => {
   await loadStatus(); await loadScenarios(); await loadAI(); loadLogs();
+  loadAuth(); loadDevices();
   setInterval(loadStatus, 5000);
 })();
 </script>
