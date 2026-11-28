@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,11 +23,21 @@ var ErrReject = errors.New("拒绝")
 //go:embed web/admin.html
 var webIndex []byte
 
+// adminPage: A案(2026-11-28) 前端零重启 — 运行时读 web/admin.html (config.json 同 repo),
+// 文件缺失/为空则回落 embed 版 (纯二进制部署仍有界面)。改前端从此不必重启进程。
+func adminPage() []byte {
+	p := filepath.Join(filepath.Dir(config.Path()), "internal", "admin", "web", "admin.html")
+	if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+		return b
+	}
+	return webIndex
+}
+
 // pageHandler: /admin 嵌入式单页 (零前端依赖, 原型与成品一体)
 func pageHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(webIndex)
+	_, _ = w.Write(adminPage())
 }
 
 // Deps: Mount 需要的周边 (由 main 传入; 后续可加停/启命令)

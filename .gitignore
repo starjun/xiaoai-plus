@@ -14,3 +14,4 @@ tests/fixtures/
 # 本地杂项
 *.log
 .DS_Store
+state/

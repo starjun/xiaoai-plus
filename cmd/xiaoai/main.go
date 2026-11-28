@@ -89,7 +89,8 @@ func main() {
 		}
 	}
 	streamPort := cfg.Stream.Port
-	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs}, state.AIClient())
+	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs}, state.AIClient(),
+		filepath.Join(filepath.Dir(config.Path()), "state", "player.json")) // B案: 快照路径
 	go func() {
 		mux := pl.Mux()
 		// M7: 管理后台与流服务同进程同端口 (单入口: :18092 /admin /api/* /stream)
@@ -111,6 +112,16 @@ func main() {
 		}
 	}()
 	time.Sleep(300 * time.Millisecond) // 端口就绪
+
+	// B案(2026-11-28): 队列断点恢复 — 上次进程若在播, boot 自动接着放。
+	if cfg.Services.Music {
+		time.Sleep(700 * time.Millisecond) // 给流服务/登录态稍留余量
+		if err := pl.Restore(ctx0); err == nil {
+			// Restore 内部静默处理"无快照" (正常冷启动), 这里只在恢复失败时补日志
+		} else {
+			log.Printf("B案 恢复: %v (已回落冷启动)", err)
+		}
+	}
 
 	handle := func(ctx context.Context, q string) {
 		// M7: 全链从热状态容器读配置 (管理页改动即时生效)
@@ -326,7 +337,7 @@ func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mi
 	}
 	log.Printf("[AI] 答(%0.1fs): %s", time.Since(t0).Seconds(), answer)
 	answer = stripMarkdown(answer) // M9: coco 回复常带 markdown, TTS 会把 ** 读出星号
-	if len(answer) > 500 { // MiNA TTS 长文护栏, 尾部截断标记
+	if len(answer) > 500 {         // MiNA TTS 长文护栏, 尾部截断标记
 		answer = answer[:500] + "。想继续听再说一声"
 	}
 	if err := cl.TTS(ctx, dev.DeviceID, answer); err != nil {

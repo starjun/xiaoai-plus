@@ -4,12 +4,14 @@ package player
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -28,21 +30,22 @@ type StreamConfig struct {
 }
 
 type Player struct {
-	mu      sync.Mutex
-	dev     *mina.Device
-	minaCl  *mina.Client
-	cfg     StreamConfig
-	llm     *provider.Client // [选歌] nil=纯平台序兜底模式
-	q       []music.Song
-	cur     int
-	loop    string // one/all/seq/sin/random
-	playing bool
-	stopCh  chan struct{}
-	stopped func() // 播放停止回调(触发台)
+	mu       sync.Mutex
+	dev      *mina.Device
+	minaCl   *mina.Client
+	cfg      StreamConfig
+	llm      *provider.Client // [选歌] nil=纯平台序兜底模式
+	q        []music.Song
+	cur      int
+	loop     string // one/all/seq/sin/random
+	playing  bool
+	stopCh   chan struct{}
+	stopped  func() // 播放停止回调(触发台)
+	snapPath string // B案: 队列快照路径 (空=不持久化)
 }
 
-func New(dev *mina.Device, c *mina.Client, cfg StreamConfig, llm *provider.Client) *Player {
-	return &Player{dev: dev, minaCl: c, cfg: cfg, llm: llm, loop: "all", stopCh: make(chan struct{})}
+func New(dev *mina.Device, c *mina.Client, cfg StreamConfig, llm *provider.Client, snapPath string) *Player {
+	return &Player{dev: dev, minaCl: c, cfg: cfg, llm: llm, loop: "all", stopCh: make(chan struct{}), snapPath: snapPath}
 }
 
 // Mux: 本地流服务 (/stream 反代 + /silence.mp3)
@@ -155,6 +158,7 @@ func (p *Player) playCurrent(ctx context.Context, listName string) error {
 	p.playing = true
 	p.mu.Unlock()
 	p.scheduleNext(song.Duration)
+	p.saveSnap() // B案: 播放会话存档 (重启可续播)
 	return nil
 }
 
@@ -196,6 +200,7 @@ func (p *Player) scheduleNext(durSeconds int) {
 		case "sin": // 单曲播放: 播完即停
 			p.playing = false
 			p.mu.Unlock()
+			p.clearSnap() // B案: 会话自然终局, 不留恢复点
 			log.Printf("单曲播放完成, 停")
 			return
 		case "random":
@@ -207,6 +212,7 @@ func (p *Player) scheduleNext(durSeconds int) {
 				if p.loop == "seq" {
 					p.playing = false
 					p.mu.Unlock()
+					p.clearSnap() // B案: seq 到尾=会话终结
 					return
 				}
 			}
@@ -245,6 +251,7 @@ func (p *Player) SetLoop(mode string) {
 	p.mu.Lock()
 	p.loop = mode
 	p.mu.Unlock()
+	p.saveSnap()
 }
 
 func (p *Player) Stop(ctx context.Context) error {
@@ -255,6 +262,7 @@ func (p *Player) Stop(ctx context.Context) error {
 		p.stopped = nil
 	}
 	p.mu.Unlock()
+	p.clearSnap() // B案: 主动叫停=会话终结, 不留恢复点
 	return p.minaCl.Stop(ctx, p.dev.DeviceID)
 }
 
@@ -262,6 +270,85 @@ func (p *Player) IsPlaying() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.playing
+}
+
+// ── B案(2026-11-28): 播放队列断点恢复 ─────────────────────────
+// 动机: 队列+timer 纯内存, 服务重启即蒸发 (19:05:12 实测掐播事故)。
+// 语义: playCurrent/SetLoop 落盘快照; Stop/自然终局清除; boot Restore 接着放。
+// 恢复的歌走 playCurrent 动态 Fetch, 不依赖老直链 (kuwo CDN 链接会过期)。
+
+type persistState struct {
+	Cur     int          `json:"cur"`
+	Loop    string       `json:"loop"`
+	Queue   []music.Song `json:"queue"`
+	SavedAt time.Time    `json:"saved_at"`
+}
+
+func (p *Player) saveSnap() {
+	if p.snapPath == "" {
+		return
+	}
+	p.mu.Lock()
+	st := persistState{Cur: p.cur, Loop: p.loop, SavedAt: time.Now()}
+	if len(p.q) > 0 {
+		st.Queue = append([]music.Song(nil), p.q...)
+	}
+	p.mu.Unlock()
+	if st.Queue == nil {
+		return // 空队不落盘
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p.snapPath), 0o755)
+	_ = os.WriteFile(p.snapPath, b, 0o600)
+}
+
+func (p *Player) clearSnap() {
+	if p.snapPath == "" {
+		return
+	}
+	_ = os.Remove(p.snapPath)
+}
+
+// Restore: boot 时读快照重建会话接着放。
+// 任何不完整(无文件/坏 json/空队列)都静默冷启动, 绝不拖垮开机。
+func (p *Player) Restore(ctx context.Context) error {
+	if p.snapPath == "" {
+		return nil
+	}
+	b, err := os.ReadFile(p.snapPath)
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	var st persistState
+	if json.Unmarshal(b, &st) != nil || len(st.Queue) == 0 {
+		log.Printf("B案 恢复: 快照损坏, 冷启动")
+		return nil
+	}
+	if st.Cur < 0 || st.Cur >= len(st.Queue) {
+		st.Cur = 0
+	}
+	p.mu.Lock()
+	p.q = st.Queue
+	p.cur = st.Cur
+	if st.Loop != "" {
+		p.loop = st.Loop
+	}
+	p.mu.Unlock()
+	head := st.Queue[st.Cur]
+	log.Printf("B案 恢复: 队列 %d 首 (#%d %s - %s), loop=%s", len(st.Queue), st.Cur+1, head.Name, head.Artist, st.Loop)
+	if err := p.playCurrent(ctx, "restore"); err != nil {
+		log.Printf("B案 恢复播放失败(设备离线?): 清队列冷置: %v", err)
+		p.mu.Lock()
+		p.q = nil
+		p.playing = false
+		p.mu.Unlock()
+		p.clearSnap()
+		return err
+	}
+	return nil
 }
 
 // ── M9 BrainLink Phase B: 播放状态快照 (供 /api/v1/status 与 agent 查询) ──
@@ -273,9 +360,9 @@ type SnapEntry struct {
 }
 
 type Snapshot struct {
-	Playing bool       `json:"playing"`
-	Current *SnapEntry `json:"current,omitempty"`
-	Loop    string     `json:"loop"`
+	Playing bool        `json:"playing"`
+	Current *SnapEntry  `json:"current,omitempty"`
+	Loop    string      `json:"loop"`
 	Queue   []SnapEntry `json:"queue"`
 }
 
