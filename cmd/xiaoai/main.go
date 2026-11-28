@@ -89,7 +89,7 @@ func main() {
 		}
 	}
 	streamPort := cfg.Stream.Port
-	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs})
+	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs}, state.AIClient())
 	go func() {
 		mux := pl.Mux()
 		// M7: 管理后台与流服务同进程同端口 (单入口: :18092 /admin /api/* /stream)

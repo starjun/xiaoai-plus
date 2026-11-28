@@ -23,6 +23,65 @@ func NewClient(ai config.AI) *Client {
 	return &Client{cfg: ai, hc: &http.Client{Timeout: 60 * time.Second}}
 }
 
+// Pick: AI 选歌 (2026-11-28 七里香案用户拍板: 不用规则评分器, AI 挑)
+// query=用户原话, candidates=已编好号的候选行([N] 歌名|歌手|平台|时长)
+// 返回 LLM 原始文本, 由调用方解析序号 (容错在 player 侧)
+func (c *Client) Pick(ctx context.Context, query, candidates string) (string, error) {
+	if c.cfg.APIKey == "" {
+		return "", fmt.Errorf("provider: config.json ai.api_key 未配置")
+	}
+	base := c.cfg.BaseURL
+	if base == "" {
+		base = "http://106.53.220.204:8080/v1"
+	}
+	model := c.cfg.Model
+	if model == "" {
+		model = "GLM-5.3"
+	}
+	sys := "你是音乐点唱台的选曲器。用户说想听的歌，你从候选列表里挑最匹配的那条。" +
+		"要点： 歌名与用户说的对得上（含专辑/别名的常见写法）、歌手最好也对；" +
+		"时长特别短(≤30s)的试听片段、标题带 女声版/DJ版/live/cover/翻唱 的一律不选。" +
+		"只回复选中项的序号数字，1 到 N，不要回复任何其他文字、标点或解释。"
+	body, _ := json.Marshal(map[string]any{
+		"model":      model,
+		"max_tokens": 800,
+		"messages": []chatMsg{
+			{Role: "system", Content: sys},
+			{Role: "user", Content: "用户想点歌:「" + query + "」\n候选列表：\n" + candidates +
+				"\n\n哪条最匹配？只回复序号数字。"},
+		},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+		return "", fmt.Errorf("pick llm %d: %s", resp.StatusCode, string(b))
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 || out.Choices[0].Message.Content == "" {
+		return "", fmt.Errorf("pick llm empty content")
+	}
+	return out.Choices[0].Message.Content, nil
+}
+
 type chatMsg struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`

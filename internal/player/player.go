@@ -16,6 +16,7 @@ import (
 
 	"github.com/mac/xiaoai-plus/internal/mina"
 	"github.com/mac/xiaoai-plus/internal/music"
+	"github.com/mac/xiaoai-plus/internal/provider"
 	"github.com/mac/xiaoai-plus/internal/router"
 )
 
@@ -31,6 +32,7 @@ type Player struct {
 	dev     *mina.Device
 	minaCl  *mina.Client
 	cfg     StreamConfig
+	llm     *provider.Client // [选歌] nil=纯平台序兜底模式
 	q       []music.Song
 	cur     int
 	loop    string // one/all/seq/sin/random
@@ -39,8 +41,8 @@ type Player struct {
 	stopped func() // 播放停止回调(触发台)
 }
 
-func New(dev *mina.Device, c *mina.Client, cfg StreamConfig) *Player {
-	return &Player{dev: dev, minaCl: c, cfg: cfg, loop: "all", stopCh: make(chan struct{})}
+func New(dev *mina.Device, c *mina.Client, cfg StreamConfig, llm *provider.Client) *Player {
+	return &Player{dev: dev, minaCl: c, cfg: cfg, llm: llm, loop: "all", stopCh: make(chan struct{})}
 }
 
 // Mux: 本地流服务 (/stream 反代 + /silence.mp3)
@@ -303,65 +305,102 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 	if len(songs) == 0 {
 		return fmt.Errorf("未搜到: %s", kw)
 	}
-	// [patch 2026-11-28 七里香案] "X的Y" / "X Y" 结构拆歌手, 喂给评分器 ar 参数:
-	// kw="周杰伦的七里香" → 名=七里香 歌手=周杰伦 (artist 命中 1000 分, 干净胜出)
-	kwFor, arFor := splitArtistKw(kw, songs)
-	ranked := router.Rank(songs, kwFor, arFor)
-	// 打印 top 决策过程 (排障锚点, 对齐旧站"排序后列表信息")
-	for i, rs := range ranked {
-		if i >= 3 && !router.IsCategoryKeyword(kw) {
+	// [patch 2026-11-28 用户拍板] 评分器退役: 具体歌由 AI 从候选里挑 (类目词整单不走 AI)
+	// qualityGate 只做数据卫生清洗 (试听碎片/翻唱标签), 不参与排名。
+	clean := qualityGate(songs)
+	if len(clean) == 0 {
+		clean = songs // 清洗全灭时退回原始列表, 不让白名单逻辑饿死播放
+	}
+	log.Printf("  [选歌] %q 搜到 %d 条, 清洗后 %d 条", kw, len(songs), len(clean))
+	for i, s := range clean {
+		if i >= 5 && !router.IsCategoryKeyword(kw) {
 			break
 		}
-		if i < 3 || i == 19 {
-			log.Printf("  #%d %d分 %s - %s (%s, dur=%d)", i+1, rs.Score, rs.Song.Name, rs.Song.Artist, rs.Song.Source, rs.Song.Duration)
+		if i < 5 || (router.IsCategoryKeyword(kw) && i == 19) {
+			log.Printf("  #%d %s - %s (%s, dur=%d)", i+1, s.Name, s.Artist, s.Source, s.Duration)
 		}
 	}
 	if router.IsCategoryKeyword(kw) {
-		// 类目词: top20 整单循环 (A3)
-		var top []music.Song
-		for i, rs := range ranked {
-			if i >= 20 {
-				break
-			}
-			if rs.Score >= 0 { // B4: 负分=翻唱渣歌, 整单也不收
-				top = append(top, rs.Song)
-			}
-		}
-		if len(top) == 0 {
-			return fmt.Errorf("类目词全负分: %s", kw)
+		// 类目词: 清洗后 top20 原序整单循环 (A3)
+		top := clean
+		if len(top) > 20 {
+			top = top[:20]
 		}
 		return p.PlayList(ctx, top, "category:"+kw)
 	}
-	// 具体歌名: top1 单曲开全部循环队(只在队列含 top1, 后续由类目别的方式推进)
-	return p.PlayList(ctx, []music.Song{ranked[0].Song}, "top1:"+kw)
+	// 具体歌: AI 选曲, 失败兜底平台原始序
+	picked := clean[0]
+	t0 := time.Now()
+	if p.llm != nil {
+		var b strings.Builder
+		for i, s := range clean {
+			if i >= 20 {
+				break
+			}
+			fmt.Fprintf(&b, "[%d] %s|%s|%s|%ds\n", i+1, s.Name, s.Artist, s.Source, s.Duration)
+		}
+		// 选歌预算 8s: 超时/网关挂/解析不出 → 平台原始序, 放歌永远比选得准优先
+		actx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		raw, err := p.llm.Pick(actx, kw, b.String())
+		cancel()
+		if idx := parsePickIndex(raw, len(clean)); err == nil && idx >= 0 {
+			picked = clean[idx]
+			log.Printf("  [选歌] AI(%.1fs) 挑了 #%d: %s - %s (%s, dur=%d) | 平台原始序#1=%s",
+				time.Since(t0).Seconds(), idx+1, picked.Name, picked.Artist, picked.Source, picked.Duration, clean[0].Name)
+		} else {
+			log.Printf("  [选歌] AI 失败(%v, %.1fs) → 平台原始序 #1: %s - %s",
+				err, time.Since(t0).Seconds(), clean[0].Name, clean[0].Artist)
+		}
+	} else {
+		log.Printf("  [选歌] 无 LLM 客户端 → 平台原始序 #1: %s - %s", clean[0].Name, clean[0].Artist)
+	}
+	return p.PlayList(ctx, []music.Song{picked}, "top1:"+kw)
 }
 
-// splitArtistKw: "X的Y" / "X Y" 结构且 X 真是结果集歌手时, 拆 kw 成 (歌名, 歌手)
-// 保障: "你的样子" 这类歌名自带"的"——先验证 X 出现在结果的 artist 字段里才敢拆,
-// 验证不过就整串当歌名 (评分器 Contains 方向还有一道弱命中兜底)。
-func splitArtistKw(kw string, songs []music.Song) (string, string) {
-	// 优先 "的" 分隔, 其次空格 (api/v1 "周杰伦 晴天" 拼接格式)
-	sep, sepLen := "", 0
-	if i := strings.Index(kw, "的"); i > 0 {
-		sep, sepLen = "的", len("的")
-	} else if i := strings.Index(kw, " "); i > 0 {
-		sep, sepLen = " ", 1
-	}
-	if sep == "" {
-		return kw, ""
-	}
-	i := strings.Index(kw, sep)
-	left := strings.TrimSpace(kw[:i])
-	right := strings.TrimSpace(kw[i+sepLen:])
-	lr, rr := []rune(left), []rune(right)
-	// 歌手 2~6 字, 歌名侧 2~12 字
-	if len(lr) < 2 || len(lr) > 6 || len(rr) < 2 || len(rr) > 12 {
-		return kw, ""
-	}
+// qualityGate: 数据卫生清洗 (不排名, 只剔明确垃圾: ≤30s 试听碎片、dur0 黑户、翻唱标签)
+// 2026-11-28 用户拍板评分器退役后, 这是唯一过滤层; AI 选歌 prompt 里也同步要求避开。
+func qualityGate(songs []music.Song) []music.Song {
+	var out []music.Song
 	for _, s := range songs {
-		if strings.Contains(s.Artist, left) {
-			return right, left
+		if s.Duration <= 30 { // dur0 黑户(403 假播帮凶) 与 ≤30s 试听碎片全剔
+			continue
+		}
+		title := strings.ToLower(s.Name)
+		album := strings.ToLower(s.Album)
+		if containsAny(title, "女声版", "dj版", "翻唱", "cover", "试听") ||
+			containsAny(album, "翻唱", "致敬", "重新寻找") {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
 		}
 	}
-	return kw, ""
+	return false
+}
+
+// parsePickIndex: LLM 回复 → 候选序号 (0-based)。捡不到 → -1
+// 容错: "[3]" / "3。" / "第3首" / "3、七里香" 一律取第一个数字; 越界视为失败。
+func parsePickIndex(raw string, n int) int {
+	raw = strings.TrimSpace(raw)
+	var num int
+	var numFound bool
+	for _, c := range raw {
+		if c >= '0' && c <= '9' {
+			num = num*10 + int(c-'0')
+			numFound = true
+		} else if numFound {
+			break
+		}
+	}
+	if !numFound || num < 1 || num > n {
+		return -1
+	}
+	return num - 1
 }
