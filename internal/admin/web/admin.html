@@ -199,6 +199,9 @@
         <input class="txt" id="ai-baseurl"></div>
       <div class="field"><label>模型</label>
         <input class="txt" id="ai-model"></div>
+      <div class="field"><label>选歌模型</label>
+        <input class="txt" id="ai-pickmodel" placeholder="留空=跟随对话模型">
+        <p class="hint">「播放X」点歌时 AI 从候选挑曲用的模型; Flash快但歌手约束弱, 标准版稳; 改后即时生效</p></div>
       <div class="field"><label>系统提示词</label>
         <textarea class="txt" id="ai-prompt"></textarea>
         <p class="hint" id="ai-keyhint"></p></div>
@@ -426,6 +429,7 @@ async function loadAI() {
   const c = await api('/api/config');
   $('ai-baseurl').value = c.ai.base_url || '';
   $('ai-model').value = c.ai.model || '';
+  $('ai-pickmodel').value = c.ai.pick_model || '';
   $('ai-prompt').value = c.ai.prompt || '';
   $('cf-enabled').checked = (c.confirm && c.confirm.enabled) || false;
   $('cf-music').value = (c.confirm && c.confirm.music) || '';
@@ -460,6 +464,7 @@ async function saveAI() {
   const c = await api('/api/config');
   c.ai.base_url = $('ai-baseurl').value.trim();
   c.ai.model = $('ai-model').value.trim();
+  c.ai.pick_model = $('ai-pickmodel').value.trim();
   c.ai.prompt = $('ai-prompt').value.trim();
   c.ai.api_key = ''; // 空=后端保留旧值
   // confirm 从当前 DOM 读回, 防 PUT 全量时丢失刚改未存的文案

@@ -34,12 +34,18 @@ func (c *Client) Pick(ctx context.Context, query, candidates string) (string, er
 	if base == "" {
 		base = "http://106.53.220.204:8080/v1"
 	}
-	model := c.cfg.Model
+	// 选歌模型: 独立配置 (ai.pick_model, 用户指定 GLM-5.3-Flash); 空=退回对话模型
+	model := c.cfg.PickModel
+	if model == "" {
+		model = c.cfg.Model
+	}
 	if model == "" {
 		model = "GLM-5.3"
 	}
 	sys := "你是音乐点唱台的选曲器。用户说想听的歌，你从候选列表里挑最匹配的那条。" +
-		"要点： 歌名与用户说的对得上（含专辑/别名的常见写法）、歌手最好也对；" +
+		"要点： 歌名与用户说的对得上（含专辑/别名的常见写法）；" +
+		"【硬规则】用户话里点名了歌手（如「刘德华的忘情水」「周杰伦的七里香」），那么选中项的歌手必须就是那位，" +
+		"绝不许选其他歌手的翻唱/演绎版本；" +
 		"时长特别短(≤30s)的试听片段、标题带 女声版/DJ版/live/cover/翻唱 的一律不选。" +
 		"只回复选中项的序号数字，1 到 N，不要回复任何其他文字、标点或解释。"
 	body, _ := json.Marshal(map[string]any{

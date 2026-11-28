@@ -23,6 +23,9 @@ type AI struct {
 	ConsoleURL string `json:"console_url"` // qwenpaw 默认 http://127.0.0.1:8088
 	Session    string `json:"session"`     // 独立 speaker 会话, 默认 "speaker" (console 聊天列表可见)
 	TimeoutS   int     `json:"timeout_s"`  // 单轮总预算秒, 默认 45
+
+	// AI 选歌专用模型 (2026-11-28 用户指定 GLM-5.3-Flash: 快); 空=跟随 Model
+	PickModel string `json:"pick_model,omitempty"`
 }
 
 // Scenario: 触发词档案包 (场景=整套词表)
