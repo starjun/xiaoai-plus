@@ -59,6 +59,8 @@ func askQwenpaw(ctx context.Context, ai config.AI, q string, onBeep func(elapsed
 		"session_id": ai.Session,
 		"timeout":    ai.TimeoutS + 30, // 服务端守卫略宽于客户端预算
 		"input":      []map[string]any{{"content": []map[string]any{{"type": "text", "text": q}}}},
+		// M9 Phase B: 音箱是无人值守链路, shell 等工具卡审批会 90s 死等 → 审批级=OFF
+		"request_context": map[string]any{"approval_level": "OFF"},
 	})
 
 	taskID, err := submitTask(ctx, base, payload, ai.Session)
@@ -193,4 +195,19 @@ func truncateForLog(b []byte, n int) string {
 		return string(b[:n]) + "..."
 	}
 	return string(b)
+}
+
+// stripMarkdown: TTS 播报前脱敏 markdown 噪声符号
+// (coco 的回复常带 **加粗**/#标题/`代码` — MiNA 会把星号井号读出星号」, 社死)
+func stripMarkdown(s string) string {
+	s = strings.ReplaceAll(s, "**", "")
+	s = strings.ReplaceAll(s, "__", "")
+	s = strings.ReplaceAll(s, "`", "")
+	var b strings.Builder
+	for _, ln := range strings.Split(s, "\n") {
+		t := strings.TrimLeft(strings.TrimSpace(ln), "#> ")
+		b.WriteString(t)
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
 }

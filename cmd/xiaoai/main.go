@@ -101,6 +101,8 @@ func main() {
 			LogFile: logFile,
 			Online:  func() bool { return dev.Presence == "online" }, // 启动时快照
 		})
+		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
+		mountV1(mux, pl, state.Cfg().APIToken)
 		srv := &http.Server{Addr: fmt.Sprintf(":%d", streamPort), Handler: mux}
 		log.Printf("stream+admin server :%d (silence=%s exists=%v) → 管理页 http://<本机IP>:%d/admin",
 			streamPort, abs, fileExists(abs), streamPort)
@@ -317,6 +319,7 @@ func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mi
 		return
 	}
 	log.Printf("[AI] 答(%0.1fs): %s", time.Since(t0).Seconds(), answer)
+	answer = stripMarkdown(answer) // M9: coco 回复常带 markdown, TTS 会把 ** 读出星号
 	if len(answer) > 500 { // MiNA TTS 长文护栏, 尾部截断标记
 		answer = answer[:500] + "。想继续听再说一声"
 	}

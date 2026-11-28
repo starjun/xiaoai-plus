@@ -261,6 +261,38 @@ func (p *Player) IsPlaying() bool {
 	return p.playing
 }
 
+// ── M9 BrainLink Phase B: 播放状态快照 (供 /api/v1/status 与 agent 查询) ──
+
+type SnapEntry struct {
+	Name   string `json:"name"`
+	Artist string `json:"artist"`
+	Source string `json:"source"`
+}
+
+type Snapshot struct {
+	Playing bool       `json:"playing"`
+	Current *SnapEntry `json:"current,omitempty"`
+	Loop    string     `json:"loop"`
+	Queue   []SnapEntry `json:"queue"`
+}
+
+func (p *Player) Snapshot() Snapshot {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := Snapshot{Playing: p.playing, Loop: p.loop, Queue: []SnapEntry{}}
+	if p.cur >= 0 && p.cur < len(p.q) {
+		sg := p.q[p.cur]
+		s.Current = &SnapEntry{Name: sg.Name, Artist: sg.Artist, Source: sg.Source}
+	}
+	for i, sg := range p.q {
+		if i > 200 { // 护栏: 类目词整单也就 20
+			break
+		}
+		s.Queue = append(s.Queue, SnapEntry{Name: sg.Name, Artist: sg.Artist, Source: sg.Source})
+	}
+	return s
+}
+
 // PlayOnlineKeyword: M3 核心 —— online_play 口令实现
 // 行为对齐旧栈 search_top_one_play:
 //

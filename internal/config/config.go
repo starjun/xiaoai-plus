@@ -73,6 +73,9 @@ type Config struct {
 	Scenarios []Scenario `json:"scenarios"`       // 场景=触发词档案包
 	ActiveScn string     `json:"active_scenario"` // 当前激活场景
 	Confirm   Confirm    `json:"confirm"`         // 执行提示音 (earcon)
+
+	// M9 BrainLink Phase B (2026-11-28): coco 回调音乐控制 API 的门禁
+	APIToken string `json:"api_token,omitempty"` // /api/v1/* 校验 X-Api-Token; 空=该组 API 一律 401
 }
 
 // 默认值与旧栈 setting.json 口令表对齐 (引擎内置兜底; config.json 可覆盖)
