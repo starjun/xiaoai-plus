@@ -18,6 +18,11 @@ type AI struct {
 	Model   string   `json:"model"`
 	Keyword []string `json:"keyword"` // v1 兼容字段(未入场景时场景迁移源)
 	Prompt  string   `json:"prompt"`
+	// M9 BrainLink Phase A (2026-11-28): 音箱语音 ⇄ QwenPaw console 后台任务通道
+	Mode       string `json:"mode"`        // qwenpaw=走本机 console agent; 空/direct=直调 LLM 网关(兼兜底)
+	ConsoleURL string `json:"console_url"` // qwenpaw 默认 http://127.0.0.1:8088
+	Session    string `json:"session"`     // 独立 speaker 会话, 默认 "speaker" (console 聊天列表可见)
+	TimeoutS   int     `json:"timeout_s"`  // 单轮总预算秒, 默认 45
 }
 
 // Scenario: 触发词档案包 (场景=整套词表)
@@ -155,6 +160,21 @@ func validateWithDefaults(c Config) Config {
 	}
 	if c.Confirm.AI == "" {
 		c.Confirm.AI = d.Confirm.AI
+	}
+	// M9 BrainLink: qwenpaw 模式缺省兜底 (direct/空为旧默认, 零迁移)
+	if c.AI.Mode == "" {
+		c.AI.Mode = "direct"
+	}
+	if c.AI.Mode == "qwenpaw" {
+		if c.AI.ConsoleURL == "" {
+			c.AI.ConsoleURL = "http://127.0.0.1:8088"
+		}
+		if c.AI.Session == "" {
+			c.AI.Session = "speaker"
+		}
+		if c.AI.TimeoutS <= 0 {
+			c.AI.TimeoutS = 45
+		}
 	}
 	return c
 }

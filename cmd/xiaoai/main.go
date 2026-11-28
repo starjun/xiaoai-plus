@@ -129,7 +129,7 @@ func main() {
 					return
 				}
 				state.HitAI()
-				go aiChat(ctx, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm)
+				go aiChat(ctx, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm, state.Cfg().AI)
 				return
 			}
 			// [patch 2026-11-28 笑看风云案-三案] 裸词兜底: 小爱 NLU 有时吞掉口令词、
@@ -284,8 +284,8 @@ func tableFrom(c config.Config) string {
 	return "引擎内置"
 }
 
-// aiChat: M4 AI 链 —— 掐原生回答 → (earcon 报幕) → LLM → TTS 播报
-func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mina.Device, kw, userQ string, cf config.Confirm) {
+// aiChat: M4 AI 链 (M9 起 qwenpaw 模式走 BrainLink) —— 掐原生回答 → (earcon 报幕) → agent/LLM → TTS 播报
+func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mina.Device, kw, userQ string, cf config.Confirm, ai config.AI) {
 	if userQ == "" {
 		return
 	}
@@ -295,9 +295,23 @@ func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mi
 		_ = cl.TTS(ctx, dev.DeviceID, cf.AI)
 		log.Printf("[earcon] AI 报幕: %q", cf.AI)
 	}
-	log.Printf("[AI] 问: %q (触发词=%q)", userQ, kw)
+	log.Printf("[AI] 问: %q (触发词=%q mode=%s)", userQ, kw, ai.Mode)
 	t0 := time.Now()
-	answer, err := aiCl.Chat(ctx, userQ)
+	var answer string
+	var err error
+	if ai.Mode == "qwenpaw" {
+		// M9 BrainLink: 音箱语音进 coco speaker 会话, 带完整工具集与多轮记忆
+		answer, err = askQwenpaw(ctx, ai, userQ, func(el time.Duration) {
+			log.Printf("[AI] brainlink %.0fs 仍在跑, 进度播报", el.Seconds())
+			_ = cl.TTS(ctx, dev.DeviceID, "AI 还在思考，再等等")
+		})
+		if err != nil { // 降级铁律: console 不可达/超时 → 直调 LLM 兜底, 服务永不哑
+			log.Printf("[AI] brainlink 失败(%0.1fs): %v — 降级直调 LLM", time.Since(t0).Seconds(), err)
+			answer, err = aiCl.Chat(ctx, userQ)
+		}
+	} else {
+		answer, err = aiCl.Chat(ctx, userQ)
+	}
 	if err != nil {
 		log.Printf("[AI] LLM 失败(%.1fs): %v", time.Since(t0).Seconds(), err)
 		return
