@@ -1,0 +1,16 @@
+# 敏感/私有配置 —— 绝不入库
+config.json
+config.json.bak-*
+
+# 个人环境验收记录 (含内网信息/设备号)
+tests/fixtures/
+
+# 构建产物 (锚定根目录, 不误伤 cmd/xiaoai 源码目录)
+/xiaoai
+/xiaoai-plus
+/xiaoai-plus-bin
+*.test
+
+# 本地杂项
+*.log
+.DS_Store

@@ -1,0 +1,77 @@
+{
+  "ai": {
+    "api_key": "<在此粘贴网关 api_key>",
+    "base_url": "http://106.53.220.204:8080/v1",
+    "model": "GLM-5.3",
+    "keyword": [
+      "AI"
+    ],
+    "prompt": "你是运行在小爱音箱上的语音助手，回答务必简洁（100字以内），口语化，不要输出链接和markdown。"
+  },
+  "music": {
+    "sources": [
+      "kuwo",
+      "migu"
+    ],
+    "word_dict": {
+      "下一首": "next",
+      "上一首": "prev",
+      "单曲循环": "loop_one",
+      "全部循环": "loop_all",
+      "随机播放": "loop_random",
+      "单曲播放": "loop_sin",
+      "顺序播放": "loop_seq",
+      "关机": "stop",
+      "暂停": "stop",
+      "停止": "stop",
+      "停止播放": "stop",
+      "在线播放": "online_play",
+      "云音乐播放": "online_play",
+      "云音乐放首歌": "online_play",
+      "云音乐放": "online_play",
+      "云音乐来首": "online_play",
+      "云音乐点播": "online_play",
+      "在线音乐播放": "online_play",
+      "在线音乐放首歌": "online_play",
+      "在线音乐放": "online_play",
+      "在线音乐来首": "online_play",
+      "在线音乐点播": "online_play",
+      "云音乐": "online_play",
+      "在线音乐": "online_play"
+    },
+    "match_order": [
+      "下一首",
+      "上一首",
+      "单曲循环",
+      "全部循环",
+      "随机播放",
+      "单曲播放",
+      "顺序播放",
+      "关机",
+      "暂停",
+      "停止",
+      "停止播放",
+      "在线播放",
+      "云音乐播放",
+      "云音乐放首歌",
+      "云音乐放",
+      "云音乐来首",
+      "云音乐点播",
+      "在线音乐播放",
+      "在线音乐放首歌",
+      "在线音乐放",
+      "在线音乐来首",
+      "在线音乐点播",
+      "云音乐",
+      "在线音乐"
+    ]
+  },
+  "stream": {
+    "host": "",
+    "port": 18092
+  },
+  "device": {
+    "did": "<你的音箱 did, 见下文说明>",
+    "hardware": "<你的型号, 如 S12>"
+  }
+}

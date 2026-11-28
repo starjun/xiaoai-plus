@@ -1,0 +1,247 @@
+// Package admin: web 管理后台 — REST API (M7)
+// 路由全挂于 stream 同端口的 ServeMux: /admin(页面) /api/*(数据面)
+package admin
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/mac/xiaoai-plus/internal/config"
+)
+
+// ErrReject: 请求语义错误 (4xx), 区别于内部错误 (5xx)
+var ErrReject = errors.New("拒绝")
+
+//go:embed web/admin.html
+var webIndex []byte
+
+// pageHandler: /admin 嵌入式单页 (零前端依赖, 原型与成品一体)
+func pageHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(webIndex)
+}
+
+// Deps: Mount 需要的周边 (由 main 传入; 后续可加停/启命令)
+type Deps struct {
+	LogFile string // launchd StandardOutPath, /api/logs 从此 tail
+	// Online(): 设备在线探测 (传 nil 则状态页显示 unknown)
+	Online func() bool
+}
+
+// Mount: 把管理后台路由挂到既有 mux (单进程单端口)
+func Mount(mux *http.ServeMux, st *State, deps Deps) {
+	mux.HandleFunc("/admin", pageHandler)
+	mux.HandleFunc("/admin/", pageHandler)
+	mux.HandleFunc("/api/status", apiStatus(st, deps))
+	mux.HandleFunc("/api/config", apiConfig(st))
+	mux.HandleFunc("/api/services", apiServices(st))
+	mux.HandleFunc("/api/scenarios", apiScenarios(st))
+	mux.HandleFunc("/api/logs", apiLogs(deps))
+	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
+}
+
+// ---- GET /api/status ----
+type statusResp struct {
+	Online     bool            `json:"online"`
+	StartedAt  time.Time       `json:"started_at"`
+	UptimeSec  int64           `json:"uptime_sec"`
+	Services   config.Services `json:"services"`
+	ActiveScn  string          `json:"active_scenario"`
+	Scenarios  []string        `json:"scenario_names"`
+	Stats      Stats           `json:"stats"`
+	AIKeyState string          `json:"ai_key_state"`
+	AIModel    string          `json:"ai_model"`
+	LogicalOK  bool            `json:"logical_ok"`
+}
+
+func apiStatus(st *State, deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := st.Cfg()
+		names := make([]string, 0, len(c.Scenarios))
+		for _, s := range c.Scenarios {
+			names = append(names, s.Name)
+		}
+		resp := statusResp{
+			StartedAt:  st.StartedAt(),
+			UptimeSec:  int64(time.Since(st.StartedAt()).Seconds()),
+			Services:   c.Services,
+			ActiveScn:  c.ActiveScenario().Name,
+			Scenarios:  names,
+			Stats:      st.Stats(),
+			AIKeyState: keyState(c),
+			AIModel:    c.AI.Model,
+		}
+		if deps.Online != nil {
+			resp.Online = deps.Online()
+			resp.LogicalOK = true
+		}
+		writeJSON(w, resp)
+	}
+}
+
+// ---- GET/PUT /api/config ----
+// GET: 全量但脱敏 (api_key 只报状态); PUT: 接受 v2 全量, api_key 空则保留旧值
+func apiConfig(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			c := st.Cfg()
+			c.AI.APIKey = "" // 绝不下发前端
+			writeJSON(w, c)
+		case http.MethodPut:
+			var c config.Config
+			if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+				http.Error(w, "bad json: "+err.Error(), 400)
+				return
+			}
+			if err := saveAndSwap(st, c); err != nil {
+				http.Error(w, err.Error(), errStatus(err))
+				return
+			}
+			writeJSON(w, map[string]string{"ok": "saved"})
+		default:
+			http.Error(w, "method", 405)
+		}
+	}
+}
+
+// errStatus: 语义拒绝=400, 其他(写盘失败等)=500
+func errStatus(err error) int {
+	if errors.Is(err, ErrReject) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
+}
+
+// ---- PUT /api/services: {music:bool, ai:bool} 仅改开关, 其余不动 ----
+func apiServices(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method", 405)
+			return
+		}
+		var sv config.Services
+		if err := json.NewDecoder(r.Body).Decode(&sv); err != nil {
+			http.Error(w, "bad json: "+err.Error(), 400)
+			return
+		}
+		c := st.Cfg()
+		c.Services = sv
+		if err := saveAndSwap(st, c); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "services": sv})
+	}
+}
+
+// ---- GET/PUT /api/scenarios ----
+// PUT body: {"active": "名称", "scenarios": [完整场景数组]}
+// 场景对象增删改/切换均走此口 (前端整包提交, 后端消解重名+兜底)
+func apiScenarios(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			c := st.Cfg()
+			writeJSON(w, map[string]any{
+				"active":    c.ActiveScn,
+				"scenarios": c.Scenarios,
+			})
+		case http.MethodPut:
+			var body struct {
+				Active    string            `json:"active"`
+				Scenarios []config.Scenario `json:"scenarios"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad json: "+err.Error(), 400)
+				return
+			}
+			if len(body.Scenarios) == 0 {
+				http.Error(w, "至少保留一个场景", 400)
+				return
+			}
+			list, active := config.SanitizeScenarios(body.Scenarios, body.Active)
+			c := st.Cfg()
+			c.Scenarios = list
+			c.ActiveScn = active
+			if err := saveAndSwap(st, c); err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "active": active})
+		default:
+			http.Error(w, "method", 405)
+		}
+	}
+}
+
+// ---- GET /api/logs?n=200: tail 日志 ----
+func apiLogs(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.LogFile == "" {
+			http.Error(w, "log file 未配置", 500)
+			return
+		}
+		n := 200
+		if _, err := fmt.Sscanf(r.URL.Query().Get("n"), "%d", &n); err != nil || n <= 0 || n > 2000 {
+			n = 200
+		}
+		b, err := os.ReadFile(deps.LogFile)
+		if err != nil {
+			writeJSON(w, map[string]string{"lines": "(日志文件暂无: " + err.Error() + ")"})
+			return
+		}
+		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		if len(lines) > n {
+			lines = lines[len(lines)-n:]
+		}
+		writeJSON(w, map[string]any{"lines": lines})
+	}
+}
+
+// saveAndSwap: 落盘(600) + 热换 State (引擎/provider 即刻按新配置重建)
+// 2026-11-28 review 修复: PUT 是外部输入, 两个防线必须在此收口——
+//  1. Normalize 兜底: 半截 body / 零值字段落盘=重启即瘸
+//  2. api_key 保留: GET 永不回传 key → PUT 回来的恒空, 直接落盘=把 key 从盘上抹掉
+//     (实测复现过: 原样 PUT 一遍, 盘上 key 直接消失, 只剩 State 内存补)
+func saveAndSwap(st *State, c config.Config) error {
+	// 防线 0 (数据保护): PUT 进来无场景=半截 body/误操作, 不得核平现有词表
+	//   (实测教训: 半截 body 会把 2 场景 24 词冲成 1 个空默认; Normalize 只救结构不救数据)
+	//   清空/编辑场景走 /api/scenarios (那里有"至少保留一个场景"的独立防线)
+	if len(c.Scenarios) == 0 {
+		return fmt.Errorf("%w: scenarios 为空 (改场景走 /api/scenarios)", ErrReject)
+	}
+	c = config.Normalize(c)
+	if c.AI.APIKey == "" {
+		if old := st.Cfg(); old.AI.APIKey != "" {
+			c.AI.APIKey = old.AI.APIKey
+		}
+	}
+	if err := config.Save(c); err != nil {
+		return fmt.Errorf("写盘失败: %w", err)
+	}
+	st.Swap(c)
+	log.Printf("admin: 配置热换生效 (active=%s music=%v ai=%v 场景数=%d key=%s)",
+		c.ActiveScn, c.Services.Music, c.Services.AI, len(c.Scenarios), keyState(c))
+	return nil
+}
+
+func keyState(c config.Config) string {
+	if len(c.AI.APIKey) == 0 {
+		return "未配置"
+	}
+	return fmt.Sprintf("已配置(len=%d)", len(c.AI.APIKey))
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(v)
+}

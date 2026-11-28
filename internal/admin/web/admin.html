@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>xiaoai-plus 控制台</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --ink: #1c1e21; --sub: #8a8f99;
+    --brand: #ff6900; --brand-weak: #fff1e6; --ok: #34c759; --err: #ff3b30;
+    --line: #e8eaed; --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--ink); padding-bottom: 60px; }
+  main { max-width: 680px; margin: 0 auto; padding: 14px; }
+
+  header { position: sticky; top: 0; z-index: 10; background: rgba(245,246,248,.92);
+           backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  header .in { max-width: 680px; margin: 0 auto; padding: 12px 14px;
+               display: flex; align-items: center; gap: 8px; }
+  header h1 { font-size: 17px; flex: 1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .dot.off { background: #ffb020; }
+  #hdr-state { font-size: 12px; color: var(--sub); }
+
+  section.card { background: var(--card); border-radius: var(--radius);
+                 padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  h2 { font-size: 13px; color: var(--sub); font-weight: 600;
+       text-transform: uppercase; letter-spacing: .5px; margin-bottom: 12px; }
+
+  /* 开关卡 */
+  .svc { display: flex; align-items: center; gap: 12px; padding: 12px 0;
+         border-bottom: 1px solid var(--line); }
+  .svc:last-child { border-bottom: 0; }
+  .svc .ic { font-size: 26px; width: 44px; height: 44px; border-radius: 12px;
+             display: flex; align-items: center; justify-content: center;
+             background: var(--brand-weak); }
+  .svc .meta { flex: 1; }
+  .svc .name { font-weight: 600; }
+  .svc .desc { font-size: 12px; color: var(--sub); }
+  .switch { position: relative; width: 52px; height: 32px; flex: none; cursor: pointer; }
+  .switch input { display: none; }
+  .switch i { position: absolute; inset: 0; border-radius: 32px; background: #ddd;
+              transition: .2s; }
+  .switch i::after { content: ""; position: absolute; top: 2px; left: 2px;
+              width: 28px; height: 28px; border-radius: 50%; background: #fff;
+              transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .switch input:checked + i { background: var(--ok); }
+  .switch input:checked + i::after { left: 22px; }
+
+  /* 场景 chips */
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 20px;
+          padding: 5px 12px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .chip.active { border-color: var(--brand); color: var(--brand);
+                 background: var(--brand-weak); font-weight: 600; }
+  .chip .x { color: var(--sub); font-size: 12px; padding: 0 2px; cursor: pointer; }
+  .chip.add { border-style: dashed; color: var(--sub); }
+
+  /* 统计条 */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { background: var(--card); border-radius: 12px; padding: 10px 6px; text-align: center; }
+  .stat b { display: block; font-size: 20px; color: var(--brand); }
+  .stat span { font-size: 11px; color: var(--sub); }
+
+  /* 口令行 */
+  .wrow { display: grid; grid-template-columns: 1fr 118px 26px 26px 26px; gap: 6px;
+          margin-bottom: 8px; }
+  .wrow input, .wrow select, input.txt, select.sel, textarea.txt {
+    font: inherit; border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; background: #fff; min-width: 0; }
+  .wrow .opbtn, .iconbtn { border: 0; background: #f0f1f3; border-radius: 8px;
+    height: 38px; font-size: 15px; cursor: pointer; color: var(--ink); }
+  .iconbtn.danger { color: var(--err); }
+  .btn { display: inline-block; border: 0; background: var(--brand); color: #fff;
+         border-radius: 12px; padding: 11px 18px; font: inherit; font-weight: 600;
+         cursor: pointer; }
+  .btn.secondary { background: #eef0f2; color: var(--ink); }
+  .btn.block { display: block; width: 100%; }
+  .btn[disabled] { opacity: .5; }
+
+  /* AI 触发词 tag */
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .tag { background: var(--brand-weak); color: var(--brand); border-radius: 8px;
+         padding: 4px 10px; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .tag .x { cursor: pointer; opacity: .6; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
+  textarea.txt { width: 100%; min-height: 84px; resize: vertical; }
+
+  details { margin: 12px 0; }
+  details summary { background: var(--card); border-radius: var(--radius);;
+                    padding: 14px 16px; font-weight: 600; list-style: none;
+                    cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+  details summary::after { content: "▾"; float: right; color: var(--sub); }
+  details[open] summary::after { content: "▴"; }
+  details .card { margin-top: 8px; }
+
+  pre#logs { background: #1c1e21; color: #d1d5db; font-size: 11px; line-height: 1.5;
+             border-radius: 12px; padding: 12px; overflow: auto; max-height: 320px;
+             white-space: pre-wrap; }
+
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px;
+           background: rgba(28,30,33,.92); color: #fff; border-radius: 12px;
+           padding: 10px 18px; font-size: 14px; opacity: 0; transition: .3s;
+           pointer-events: none; z-index: 99; max-width: 80vw; }
+  #toast.show { opacity: 1; }
+  .unsaved { color: var(--brand); font-size: 12px; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--sub); margin-top: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <h1>🎵 xiaoai-plus 控制台</h1>
+  <span id="hdr-state">加载中</span>
+  <span class="dot" id="dot"></span>
+</div></header>
+
+<main>
+  <!-- 统计 -->
+  <div class="stats" id="stats" style="display:none">
+    <div class="stat"><b id="st-music">0</b><span>音乐命中</span></div>
+    <div class="stat"><b id="st-ai">0</b><span>AI 问答</span></div>
+    <div class="stat"><b id="st-miss">0</b><span>未匹配</span></div>
+    <div class="stat"><b id="st-uptime">0s</b><span>已运行</span></div>
+  </div>
+
+  <!-- R1 服务开关 -->
+  <section class="card">
+    <h2>服务开关</h2>
+    <div class="svc">
+      <div class="ic">🎧</div>
+      <div class="meta">
+        <div class="name">音乐服务</div>
+        <div class="desc" id="desc-music">关闭后语音口令不再触发搜歌推流</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sv-music"><i></i></label>
+    </div>
+    <div class="svc">
+      <div class="ic">✨</div>
+      <div class="meta">
+        <div class="name">AI 对话</div>
+        <div class="desc" id="desc-ai">关闭后触发词（如「AI」）不再进入大模型</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sv-ai"><i></i></label>
+    </div>
+  </section>
+
+  <!-- M8 执行提示音 -->
+  <section class="card">
+    <h2>执行提示音</h2>
+    <div class="svc">
+      <div class="ic">🔔</div>
+      <div class="meta">
+        <div class="name">命中报幕</div>
+        <div class="desc" id="desc-cf">命中我方指令先 TTS 报一声，耳朵可分辨是谁在处理</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cf-enabled"><i></i></label>
+    </div>
+    <div class="grid2" style="margin:10px 0">
+      <div class="field"><label>音乐侧文案</label>
+        <input class="txt" id="cf-music" placeholder="在线音乐"></div>
+      <div class="field"><label>AI 侧文案</label>
+        <input class="txt" id="cf-ai" placeholder="AI 对话"></div>
+    </div>
+    <button class="btn secondary block" onclick="saveCFText()">保存文案</button>
+  </section>
+
+  <!-- R2 触发词·场景 -->
+  <section class="card">
+    <h2>触发词 · 场景 <span id="dirty"></span></h2>
+    <div class="chips" id="chips"></div>
+    <p class="hint" id="scn-hint"></p>
+
+    <h2 style="margin-top:14px">AI 触发词</h2>
+    <div class="tags" id="ai-tags"></div>
+    <div class="grid2" style="margin-bottom:14px">
+      <input class="txt" id="ai-new" placeholder="新触发词，如：小艾">
+      <button class="btn secondary" onclick="addAItag()">+ 添加</button>
+    </div>
+
+    <h2>音乐口令表</h2>
+    <div id="words"></div>
+    <div class="grid2">
+      <button class="btn secondary" onclick="addWord()">+ 添加口令</button>
+      <button class="btn" id="savebtn" onclick="saveScenarios()">保存并生效</button>
+    </div>
+  </section>
+
+  <!-- 高级 -->
+  <details>
+    <summary>高级设置（AI 模型 / 提示词）</summary>
+    <section class="card">
+      <div class="field"><label>Base URL</label>
+        <input class="txt" id="ai-baseurl"></div>
+      <div class="field"><label>模型</label>
+        <input class="txt" id="ai-model"></div>
+      <div class="field"><label>系统提示词</label>
+        <textarea class="txt" id="ai-prompt"></textarea>
+        <p class="hint" id="ai-keyhint"></p></div>
+      <button class="btn block" onclick="saveAI()">保存 AI 设置</button>
+    </section>
+  </details>
+
+  <!-- 日志 -->
+  <details>
+    <summary>实时日志</summary>
+    <section class="card">
+      <label style="font-size:13px;color:var(--sub)">
+        <input type="checkbox" id="log-auto"> 自动刷新（2s）　
+      </label>
+      <pre id="logs">…</pre>
+    </section>
+  </details>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ============ 状态 ============ */
+let scenarios = [];      // [{name, ai_keywords, word_dict, match_order}]
+let active = '';
+let dirty = false;
+const OPNAME = { online_play:'播放(在线)', stop:'停止', next:'下一首', prev:'上一首',
+  loop_one:'单曲循环', loop_all:'全部循环', loop_random:'随机播放',
+  loop_sin:'单曲播放', loop_seq:'顺序播放' };
+
+/* ============ 工具 ============ */
+const $ = id => document.getElementById(id);
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(msg, ms=1800) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), ms);
+}
+async function api(path, opts={}) {
+  const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opts));
+  if (!r.ok) throw new Error((await r.text()) || r.status);
+  return r.json();
+}
+function honorDirty() {
+  dirty = true;
+  $('dirty').innerHTML = '<span class="unsaved">·有未保存修改</span>';
+  $('savebtn').disabled = true;
+}
+function clearDirty() {
+  dirty = false; $('dirty').innerHTML = ''; $('savebtn').disabled = false;
+}
+
+/* ============ 场景 ============ */
+function scn() { return scenarios.find(s => s.name === active); }
+function ensureArr() { const s = scn();
+  s.ai_keywords = s.ai_keywords || []; s.word_dict = s.word_dict || {};
+  s.match_order = s.match_order || Object.keys(s.word_dict);
+}
+
+async function loadScenarios() {
+  const d = await api('/api/scenarios');
+  scenarios = d.scenarios || []; active = d.active;
+  renderChips(); renderScnEditor();
+  clearDirty();
+}
+
+function renderChips() {
+  const el = $('chips'); el.innerHTML = '';
+  scenarios.forEach((s, i) => {
+    const c = document.createElement('span');
+    c.className = 'chip' + (s.name === active ? ' active' : '');
+    c.innerHTML = `${esc(s.name)}<span class="x"
+      onclick="event.stopPropagation();delScn(${i})" title="删除">×</span>`;
+    c.onclick = () => switchScn(s.name);
+    el.appendChild(c);
+  });
+  const add = document.createElement('span');
+  add.className = 'chip add'; add.textContent = '+ 新场景';
+  add.onclick = addScn;
+  el.appendChild(add);
+}
+
+function renderScnEditor() {
+  ensureArr();
+  const s = scn();
+  // hint
+  const kw = (s.ai_keywords||[]).map(esc).join(' / ') || '（无）';
+  $('scn-hint').textContent =
+    `当前场景「${s.name}」:${s.match_order.length} 条口令 · AI 触发词 ${kw}`;
+  // AI tags
+  const tags = $('ai-tags'); tags.innerHTML = '';
+  (s.ai_keywords||[]).forEach((k, i) => {
+    tags.insertAdjacentHTML('beforeend',
+      `<span class="tag">${esc(k)}<span class="x" onclick="delAItag(${i})">×</span></span>`);
+  });
+  // words
+  const w = $('words'); w.innerHTML = '';
+  (s.match_order||[]).forEach((k, i) => {
+    const op = s.word_dict[k] || '';
+    w.insertAdjacentHTML('beforeend', `
+      <div class="wrow">
+        <input class="txt" value="${esc(k)}" onchange="renWord(${i}, this.value)">
+        <select class="sel" onchange="setOp(${i}, this.value)">
+          ${Object.entries(OPNAME).map(([v,n]) =>
+            `<option value="${v}" ${v===op?'selected':''}>${n}</option>`).join('')}
+        </select>
+        <button class="iconbtn" onclick="moveWord(${i},-1)" title="上移">↑</button>
+        <button class="iconbtn" onclick="moveWord(${i},1)" title="下移">↓</button>
+        <button class="iconbtn danger" onclick="delWord(${i})">×</button>
+      </div>`);
+  });
+  renderChips();
+}
+
+/* 词序即匹配优先级 —— 上面的行先被匹配 */
+function renWord(i, nk) {
+  nk = nk.trim(); if (!nk) return renderScnEditor();
+  const s = scn(), ok = s.match_order[i];
+  if (s.match_order.includes(nk)) { toast('口令已存在'); return renderScnEditor(); }
+  s.match_order[i] = nk;
+  s.word_dict[nk] = s.word_dict[ok] || 'online_play';
+  delete s.word_dict[ok];
+  honorDirty(); renderScnEditor();
+}
+function setOp(i, v) { scn().word_dict[scn().match_order[i]] = v; honorDirty(); }
+function moveWord(i, d) {
+  const o = scn().match_order, j = i + d;
+  if (j < 0 || j >= o.length) return;
+  [o[i], o[j]] = [o[j], o[i]]; honorDirty(); renderScnEditor();
+}
+function delWord(i) {
+  const s = scn(), k = s.match_order[i];
+  s.match_order.splice(i, 1); delete s.word_dict[k];
+  honorDirty(); renderScnEditor();
+}
+function addWord() {
+  const k = prompt('新口令 (匹配优先级排最后,可用↑调整)\n例: 放周杰伦的歌');
+  if (!k) return;
+  if (scn().word_dict[k] != null) return toast('口令已存在');
+  ensureArr();
+  scn().word_dict[k] = 'online_play';
+  scn().match_order.push(k);
+  honorDirty(); renderScnEditor();
+}
+function delAItag(i) {
+  scn().ai_keywords.splice(i, 1); honorDirty(); renderScnEditor();
+}
+function addAItag() {
+  const k = $('ai-new').value.trim();
+  if (!k) return toast('先输入触发词');
+  if (scn().ai_keywords.includes(k)) return toast('已存在');
+  scn().ai_keywords.push(k); $('ai-new').value = '';
+  honorDirty(); renderScnEditor();
+}
+function addScn() {
+  const n = prompt('新场景名称\n例: 长辈极简 / 儿童模式');
+  if (!n) return;
+  if (scenarios.some(s => s.name === n)) return toast('名称已存在');
+  scenarios.push({ name:n, ai_keywords:['AI'], word_dict:{}, match_order:[] });
+  active = n; honorDirty(); renderScnEditor();
+}
+function delScn(i) {
+  const s = scenarios[i];
+  if (s.name === active) return toast('不能删除使用中的场景');
+  if (!confirm(`删除场景「${s.name}」?`)) return;
+  scenarios.splice(i, 1); honorDirty(); renderChips();
+}
+async function switchScn(name) {
+  if (dirty && !confirm('有未保存修改, 切换场景将先保存. 继续?')) return;
+  if (dirty) await saveScenarios(true);
+  active = name;
+  await api('/api/scenarios', { method:'PUT',
+    body: JSON.stringify({ scenarios, active }) });
+  renderScnEditor(); clearDirty();
+  toast(`已切换到「${name}」`);
+
+}
+
+/* ============ 保存 ============ */
+async function saveScenarios(silent) {
+  try {
+    await api('/api/scenarios', { method:'PUT',
+      body: JSON.stringify({ scenarios, active }) });
+    clearDirty();
+    if (!silent) toast('已保存并热生效 ✓');
+  } catch (e) { toast('保存失败: '+e.message, 3000); }
+}
+
+/* ============ 开关 ============ */
+async function loadStatus() {
+  try {
+    const d = await api('/api/status');
+    const on = d.online;
+    if (on) { $('dot').className = 'dot on'; $('hdr-state').textContent = '在线'; }
+    else    { $('dot').className = 'dot off'; $('hdr-state').textContent = '离线'; }
+    $('stats').style.display = 'grid';
+    $('st-music').textContent = d.stats.music_hits;
+    $('st-ai').textContent = d.stats.ai_hits;
+    $('st-miss').textContent = d.stats.misses;
+    $('st-uptime').textContent = fmtUp(d.uptime_sec);
+    $('ai-keyhint').textContent = 'API Key: '+d.ai_key_state+'（密钥不在此页展示）';
+    $('sv-music').checked = d.services.music;
+    $('sv-ai').checked = d.services.ai;
+    $('desc-music').textContent = d.services.music
+      ? '开启中 · 口令触发搜歌推流' : '已关闭 · 语音口令静默';
+    $('desc-ai').textContent = d.services.ai
+      ? '开启中 · 触发词进入大模型' : '已关闭 · 触发词不响应';
+  } catch (e) { $('hdr-state').textContent = '连接失败'; }
+}
+function fmtUp(s) {
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s/60) + 'm';
+  return Math.floor(s/3600) + 'h' + Math.floor((s%3600)/60) + 'm';
+}
+async function toggleService(name, el) {
+  try {
+    await api('/api/services', { method:'PUT',
+      body: JSON.stringify({ music: $('sv-music').checked, ai: $('sv-ai').checked }) });
+    toast((el.checked ? '已开启 ' : '已关闭 ') + (name==='music'?'音乐服务':'AI 对话') + ' ✓');
+  } catch (e) { el.checked = !el.checked; toast('失败: '+e.message); }
+  loadStatus();
+}
+
+/* ============ 高级 / 提示音 ============ */
+async function loadAI() {
+  const c = await api('/api/config');
+  $('ai-baseurl').value = c.ai.base_url || '';
+  $('ai-model').value = c.ai.model || '';
+  $('ai-prompt').value = c.ai.prompt || '';
+  $('cf-enabled').checked = (c.confirm && c.confirm.enabled) || false;
+  $('cf-music').value = (c.confirm && c.confirm.music) || '';
+  $('cf-ai').value = (c.confirm && c.confirm.ai) || '';
+}
+function descCF(on) {
+  $('desc-cf').textContent = on
+    ? '开启中 · 播放/切歌先报一声「' + $('cf-music').value.trim() + '」'
+    : '已关闭 · 命中指令直接执行';
+}
+async function putConfirm(enabled, music, ai) {
+  const c = await api('/api/config');
+  c.confirm = Object.assign({}, c.confirm, {enabled, music, ai: ai});
+  await api('/api/config', { method:'PUT', body: JSON.stringify(c) });
+}
+async function toggleCF(el) {
+  try {
+    await putConfirm(el.checked, $('cf-music').value.trim(), $('cf-ai').value.trim());
+    toast((el.checked ? '已开启 ' : '已关闭 ') + '命中报幕 ✓');
+    descCF(el.checked);
+  } catch (e) { el.checked = !el.checked; toast('失败: '+e.message); }
+}
+async function saveCFText() {
+  try {
+    const on = $('cf-enabled').checked;
+    await putConfirm(on, $('cf-music').value.trim(), $('cf-ai').value.trim());
+    descCF(on);
+    toast('报幕文案已热生效 ✓');
+  } catch (e) { toast('保存失败: '+e.message, 3000); }
+}
+async function saveAI() {
+  const c = await api('/api/config');
+  c.ai.base_url = $('ai-baseurl').value.trim();
+  c.ai.model = $('ai-model').value.trim();
+  c.ai.prompt = $('ai-prompt').value.trim();
+  c.ai.api_key = ''; // 空=后端保留旧值
+  // confirm 从当前 DOM 读回, 防 PUT 全量时丢失刚改未存的文案
+  c.confirm = Object.assign({}, c.confirm, {
+    enabled: $('cf-enabled').checked,
+    music: $('cf-music').value.trim(),
+    ai: $('cf-ai').value.trim(),
+  });
+  try {
+    await api('/api/config', { method:'PUT', body: JSON.stringify(c) });
+    toast('AI 设置已热生效 ✓');
+  } catch (e) { toast('保存失败: '+e.message, 3000); }
+}
+
+/* ============ 日志 ============ */
+async function loadLogs() {
+  try {
+    const d = await api('/api/logs?n=200');
+    const lines = d.lines || [];
+    const pre = $('logs');
+    const bottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+    pre.textContent = lines.join('\n');
+    if (bottom) pre.scrollTop = pre.scrollHeight;
+  } catch (e) { $('logs').textContent = '日志拉取失败: '+e.message; }
+}
+let logTimer = null;
+$('log-auto').onchange = e => {
+  logTimer && clearInterval(logTimer);
+  if (e.target.checked) logTimer = setInterval(loadLogs, 2000);
+};
+
+/* ============ 初始化 ============ */
+$('sv-music').onchange = e => toggleService('music', e.target);
+$('sv-ai').onchange = e => toggleService('ai', e.target);
+$('cf-enabled').onchange = e => toggleCF(e.target);
+window.addEventListener('beforeunload', e => {
+  if (dirty) { e.preventDefault(); e.returnValue = ''; }
+});
+(async () => {
+  await loadStatus(); await loadScenarios(); await loadAI(); loadLogs();
+  setInterval(loadStatus, 5000);
+})();
+</script>
+</body>
+</html>

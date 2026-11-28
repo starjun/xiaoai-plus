@@ -1,0 +1,306 @@
+// xiaoai-plus: 小爱音箱一体化服务
+// M3 全链: 轮询 → 口令引擎 → (搜索→评分→推流|控制)
+// 模式:
+//
+//	./xiaoai-plus -query "云音乐晴天"   自注入验收(不经语音, 不与旧栈冲突)
+//	./xiaoai-plus -runtime-sec 90       语音真机窗口(需临时停旧栈口令)
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/mac/xiaoai-plus/internal/admin"
+	"github.com/mac/xiaoai-plus/internal/config"
+	"github.com/mac/xiaoai-plus/internal/mina"
+	"github.com/mac/xiaoai-plus/internal/player"
+	"github.com/mac/xiaoai-plus/internal/provider"
+	"github.com/mac/xiaoai-plus/internal/router/command"
+)
+
+func main() {
+	runtimeSec := flag.Int("runtime-sec", 0, "语音窗口秒数(0=常驻/自注入模式)")
+	query := flag.String("query", "", "自注入口令(如「云音乐晴天」), 走真实全链")
+	shadow := flag.Bool("shadow", false, "影子模式: 轮询只记录不执行")
+	flag.Parse()
+	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	log.Print("== xiaoai-plus M3 全链 ==")
+
+	// 配置加载: config.json 覆盖默认 (口令表/AI/流参数/目标设备) — internal/config
+	cfg, cfgErr := config.Load()
+	if cfgErr != nil {
+		log.Printf("config: %v", cfgErr) // 解析错已回退默认, 只警告不杀
+	}
+	log.Printf("config: %s (ai.key=%s model=%s keyword=%v 口令表=%s配置/默认 device=%s/%s)",
+		config.Path(), keyState(cfg), cfg.AI.Model, cfg.ActiveScenario().AIKeywords,
+		tableFrom(cfg), cfg.Device.Hardware, cfg.Device.Did)
+
+	// M7: 热状态容器 —— 管理页改配置/开关即时生效, 无需重启
+	state := admin.NewState(cfg)
+	log.Printf("admin: 状态容器就绪 (场景数=%d active=%q music=%v ai=%v)",
+		len(cfg.Scenarios), cfg.ActiveScn, cfg.Services.Music, cfg.Services.AI)
+
+	tok, err := mina.LoadToken("~/.mi.token", "~/xiaoai_stack/xiaomusic/conf/auth.json")
+	if err != nil {
+		log.Fatalf("token: %v", err)
+	}
+	ctx0, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	cl := mina.NewClient(tok, "")
+
+	devices, err := cl.DeviceList(ctx0)
+	if err != nil {
+		log.Fatalf("device_list: %v", err)
+	}
+	// 目标设备从私有 config.json 读 (did/hardware) — 源码零个人信息
+	if cfg.Device.Did == "" && cfg.Device.Hardware == "" {
+		log.Fatalf("config.device 未配置: 请在 config.json 填 device.did / device.hardware (mina DeviceList 可查)")
+	}
+	var dev *mina.Device
+	for i := range devices {
+		if (cfg.Device.Hardware != "" && devices[i].Hardware == cfg.Device.Hardware) ||
+			(cfg.Device.Did != "" && devices[i].MiDID.String() == cfg.Device.Did) {
+			dev = &devices[i]
+		}
+	}
+	if dev == nil {
+		log.Fatalf("未找到目标设备 (hardware=%q did=%q) — 请核对 config.device", cfg.Device.Hardware, cfg.Device.Did)
+	}
+	log.Printf("目标设备: %s (%s online=%s)", dev.Name, dev.Hardware, dev.Presence)
+
+	abs, _ := filepath.Abs("assets/silence.mp3")
+	streamHost := cfg.Stream.Host
+	if streamHost == "" { // 开箱即用: 自动探测本机局域网 IP (免手填)
+		if ip := localIP(); ip != "" {
+			streamHost = "http://" + ip
+			log.Printf("stream: 探测本机 IP → %s", streamHost)
+		} else {
+			log.Fatalf("无法探测本机局域网 IP, 请在 config.json 填 stream.host")
+		}
+	}
+	streamPort := cfg.Stream.Port
+	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs})
+	go func() {
+		mux := pl.Mux()
+		// M7: 管理后台与流服务同进程同端口 (单入口: :18092 /admin /api/* /stream)
+		logFile := filepath.Join(homeDir(), "Library/Logs/xiaoai-plus.log")
+		if !fileExists(logFile) {
+			logFile = "" // 尚无日志文件时 /api/logs 自报缺位
+		}
+		admin.Mount(mux, state, admin.Deps{
+			LogFile: logFile,
+			Online:  func() bool { return dev.Presence == "online" }, // 启动时快照
+		})
+		srv := &http.Server{Addr: fmt.Sprintf(":%d", streamPort), Handler: mux}
+		log.Printf("stream+admin server :%d (silence=%s exists=%v) → 管理页 http://<本机IP>:%d/admin",
+			streamPort, abs, fileExists(abs), streamPort)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("stream server: %v", err)
+		}
+	}()
+	time.Sleep(300 * time.Millisecond) // 端口就绪
+
+	handle := func(ctx context.Context, q string) {
+		// M7: 全链从热状态容器读配置 (管理页改动即时生效)
+		eng := state.Engine()
+		op, arg, ok := eng.Match(q, pl.IsPlaying())
+		if ok && !state.EnabledMusic() {
+			state.HitReject()
+			log.Printf("服务开关拦截(音乐): %q", q)
+			return
+		}
+		if !ok {
+			// M4: AI 对话位 (触发词族读激活场景, 剥前缀取问句; M7 服务开关拦截)
+			kws := state.ActiveKeywords()
+			if kw, rest, hit := hitAIKeyword(q, kws); hit {
+				if !state.EnabledAI() {
+					state.HitReject()
+					log.Printf("服务开关拦截(AI): %q", q)
+					return
+				}
+				state.HitAI()
+				go aiChat(ctx, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm)
+				return
+			}
+			state.HitMiss()
+			log.Printf("口令未匹配: %q", q)
+			return
+		}
+		state.HitMusic()
+		log.Printf("口令命中: %q → op=%s arg=%q", q, op, arg)
+		// M8 earcon: 开播/切歌前置报幕 (TTS, 取代音效流 —— 播放态下不打断歌);
+		// loop_*/stop 无声: 歌继续/静默即是结果
+		if c := state.Cfg(); c.Confirm.Enabled && (op == command.OpOnlinePlay || op == command.OpNext || op == command.OpPrev) {
+			_ = cl.TTS(ctx, dev.DeviceID, c.Confirm.Music)
+			log.Printf("[earcon] 报幕: %q", c.Confirm.Music)
+			time.Sleep(1200 * time.Millisecond) // 让 TTS 出声再推歌, 防报幕被歌顶掉
+		}
+		switch op {
+		case command.OpOnlinePlay:
+			appCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			if err := pl.PlayOnlineKeyword(appCtx, arg); err != nil {
+				log.Printf("online_play 失败: %v", err)
+			}
+			cancel()
+		case command.OpStop:
+			_ = pl.Stop(ctx)
+			log.Print("已停止")
+		case command.OpNext:
+			if err := pl.Next(ctx); err != nil {
+				log.Printf("[next] %v", err) // 2026-11-28 教训: 吞错=静默死
+			}
+		case command.OpPrev:
+			if err := pl.Prev(ctx); err != nil {
+				log.Printf("[prev] %v", err)
+			}
+		case command.OpLoopOne, command.OpLoopAll, command.OpLoopRandom, command.OpLoopSin, command.OpLoopSeq:
+			pl.SetLoop(op[len("loop_"):])
+			log.Printf("循环模式: %s", op)
+		}
+	}
+
+	if *query != "" {
+		// 多指令依序: "云音乐晴天;下一首;单曲循环" (进程内状态贯穿, 验证控制链)
+		for _, q := range strings.Split(*query, ";") {
+			q = strings.TrimSpace(q)
+			if q == "" {
+				continue
+			}
+			handle(ctx0, q)
+			time.Sleep(2 * time.Second)
+		}
+		// 保活窗口: 音箱回连拉流需要 server 存活; 短命杀流会假失败 (M3 案)
+		log.Print("自注入保活 10s (期间音箱持续拉流)…")
+		time.Sleep(10 * time.Second)
+		log.Print("自注入验收完成 (exit 0)")
+		return
+	}
+
+	// 常驻模式: 无参数 = 正式执行 (launchd 切流后默认形态);
+	// -runtime-sec N 限窗口调试; -shadow 只记录不执行 (迫降判据源)
+	poller := mina.NewPoller(cl, dev.Hardware, dev.DeviceID)
+	if *shadow {
+		poller.OnQuery = func(r mina.Record) error {
+			// M6 影子: 只留痕, 不执行 (新栈迫降期的判据源)
+			log.Printf("[shadow] 捕获 %q @%d", r.Query, r.Time)
+			return nil
+		}
+	} else {
+		poller.OnQuery = func(r mina.Record) error {
+			go handle(ctx0, r.Query) // 回调立即返回, 不饿轮询
+			return nil
+		}
+	}
+	// shadow 常驻: runtimeSec 仅作 cap; launchd 不传该参=无限畅跑
+	var ctx1 context.Context
+	if *runtimeSec > 0 {
+		var cancel1 context.CancelFunc
+		ctx1, cancel1 = context.WithTimeout(ctx0, time.Duration(*runtimeSec)*time.Second)
+		defer cancel1()
+	} else {
+		ctx1 = ctx0
+	}
+	mode := "语音执行"
+	if *shadow {
+		mode = "shadow(只记录)"
+	}
+	log.Printf("轮询启动 [%s] 模式: 对音箱说话…", mode)
+	if err := poller.Run(ctx1, time.Second); err != nil {
+		log.Printf("窗口结束: %v", err)
+	}
+	log.Printf("收尾 (当前播放态=%v)", pl.IsPlaying())
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func homeDir() string {
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+// localIP: 探测本机局域网 IPv4 (UDP dial 技巧, 不实际发包)
+func localIP() string {
+	conn, err := net.Dial("udp", "223.5.5.5:80")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
+// hitAIKeyword: 触发词族前缀匹配 (大小写不敏感), 返回 (命中的词, 剥离后问句).
+// 语义对齐旧栈 xiaogpt keyword=("AI"): "AI 今天的日期" → ("AI", "今天的日期")
+func hitAIKeyword(q string, keywords []string) (string, string, bool) {
+	for _, kw := range keywords {
+		if kw == "" {
+			continue
+		}
+		if len(q) < len(kw) {
+			continue
+		}
+		if strings.EqualFold(q[:len(kw)], kw) {
+			rest := strings.TrimSpace(q[len(kw):])
+			return kw, rest, true
+		}
+	}
+	return "", "", false
+}
+
+// keyState: 日志脱敏——key 只报状态不报内容
+func keyState(c config.Config) string {
+	n := len(c.AI.APIKey)
+	if n == 0 {
+		return "未配置(在 config.json ai.api_key 填)"
+	}
+	return fmt.Sprintf("已配置(len=%d)", n)
+}
+
+// tableFrom: 口令表来源标识
+func tableFrom(c config.Config) string {
+	if len(c.Music.WordDict) > 0 && len(c.Music.MatchOrder) > 0 {
+		return "读自"
+	}
+	return "引擎内置"
+}
+
+// aiChat: M4 AI 链 —— 掐原生回答 → (earcon 报幕) → LLM → TTS 播报
+func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mina.Device, kw, userQ string, cf config.Confirm) {
+	if userQ == "" {
+		return
+	}
+	// 掐原生回答 (play/stop now; xiaogpt mute 方案的免 mute 替代: 音乐链不受扰)
+	_ = cl.Stop(ctx, dev.DeviceID)
+	if cf.Enabled && cf.AI != "" { // M8: 报幕后接 GLM 网络往返, 天然错峰无需 sleep
+		_ = cl.TTS(ctx, dev.DeviceID, cf.AI)
+		log.Printf("[earcon] AI 报幕: %q", cf.AI)
+	}
+	log.Printf("[AI] 问: %q (触发词=%q)", userQ, kw)
+	t0 := time.Now()
+	answer, err := aiCl.Chat(ctx, userQ)
+	if err != nil {
+		log.Printf("[AI] LLM 失败(%.1fs): %v", time.Since(t0).Seconds(), err)
+		return
+	}
+	log.Printf("[AI] 答(%0.1fs): %s", time.Since(t0).Seconds(), answer)
+	if len(answer) > 500 { // MiNA TTS 长文护栏, 尾部截断标记
+		answer = answer[:500] + "。想继续听再说一声"
+	}
+	if err := cl.TTS(ctx, dev.DeviceID, answer); err != nil {
+		log.Printf("[AI] TTS 失败: %v", err)
+		return
+	}
+	log.Printf("[AI] TTS 已播报 (%d 字)", len([]rune(answer)))
+}
