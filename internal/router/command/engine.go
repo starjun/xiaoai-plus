@@ -121,8 +121,14 @@ func (e *Engine) Match(query string, isPlaying bool) (string, string, bool) {
 			arg = pre
 		}
 		// A5: 裸词空参护栏 —— online 族无歌名不得触发空搜索
-		if op == OpOnlinePlay && arg == "" {
-			continue
+		// [patch 2026-11-28 郑少秋案] "歌手的"句式剥尾"的" → "郑少秋的"→"郑少秋"。
+		// 小爱 NLU 常把"播放郑少秋的歌"削成"在线音乐郑少秋的", 原样丢给搜索三源全 0 分。
+		// 剥后为空(整词只有"的")同样落入空参护栏。
+		if op == OpOnlinePlay {
+			arg = strings.TrimSuffix(arg, "的")
+			if arg == "" {
+				continue
+			}
 		}
 		if op == OpStop && !isPlaying && after != "" {
 			continue // "XX停止" 在未播放时忽略

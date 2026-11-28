@@ -77,9 +77,12 @@ func Score(s *music.Song, kw, ar string) int {
 		}
 	}
 	// [case-bug] artist 已 lower, 名单也 lower 才可能命中 (Beyond/beyond)
+	// [patch 2026-11-28 笑看风云案] bias 500→200: 500 会跨标题碾压 title==kw(400)。
+	// 实锤: 搜"笑看风云" top1=《谁伴我闯荡》Beyond(title 0 + bias 500) 压过正主《笑看风云》
+	// 郑少秋(400+0)。200 保住防翻藏语义: 同标题时名牌(400+200)仍赢翻唱(400+0)。
 	if ar == "" {
 		if _, ok := famousArtistsLower[artist]; ok {
-			artistScore = 500
+			artistScore = 200
 		}
 	}
 	// 短视频片段降权 / dur0 温和罚 (403 假播案帮凶)

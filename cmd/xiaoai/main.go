@@ -132,9 +132,17 @@ func main() {
 				go aiChat(ctx, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm)
 				return
 			}
-			state.HitMiss()
-			log.Printf("口令未匹配: %q", q)
-			return
+			// [patch 2026-11-28 笑看风云案-三案] 裸词兜底: 小爱 NLU 有时吞掉口令词、
+			// 对话记录只上报歌名("笑看风云"), 过门槛的未匹配文本视作歌名试播;
+			// 搜索无结果静默放行(小爱原生兜底), 零副作用自限。
+			if command.LooksLikeSongName(q) {
+				op, arg = command.OpOnlinePlay, q
+				log.Printf("[裸词兜底] %q → op=online_play arg=%q", q, arg)
+			} else {
+				state.HitMiss()
+				log.Printf("口令未匹配: %q", q)
+				return
+			}
 		}
 		state.HitMusic()
 		log.Printf("口令命中: %q → op=%s arg=%q", q, op, arg)
