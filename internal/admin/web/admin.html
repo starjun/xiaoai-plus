@@ -202,6 +202,22 @@
       <div class="field"><label>选歌模型</label>
         <input class="txt" id="ai-pickmodel" placeholder="留空=跟随对话模型">
         <p class="hint">「播放X」点歌时 AI 从候选挑曲用的模型; Flash快但歌手约束弱, 标准版稳; 改后即时生效</p></div>
+      <div class="field"><label>AI 通道模式 (BrainLink)</label>
+        <select class="txt" id="ai-mode">
+          <option value="qwenpaw">qwenpaw — 走 QwenPaw agent (coco 全工具)</option>
+          <option value="direct">direct — 直调 LLM 网关 (兜底/排障)</option>
+        </select>
+        <p class="hint">qwenpaw 能查日期/播歌/定闹钟; console 连不上自动落回 direct; 改后即时生效</p></div>
+      <div class="field"><label>QwenPaw Console 地址</label>
+        <input class="txt" id="ai-consoleurl" placeholder="http://127.0.0.1:8088">
+        <p class="hint">音箱问答实际提交的 console chat/task 入口; 同机默认一般不用动, 分机部署才需要改</p></div>
+      <div class="field"><label>会话名 (session)</label>
+        <input class="txt" id="ai-session" placeholder="speaker">
+        <p class="hint">音箱在 coco 聊天列表里的独立会话名, 换名=换会话</p></div>
+      <div class="field"><label>单轮预算 (秒)</label>
+        <input class="txt" id="ai-timeouts" type="number" placeholder="45">
+        <p class="hint">console 单轮总时长预算, 超时自动放弃并兜底; 留空=默认 45</p></div>
+      <p class="hint" id="run-info"></p>
       <div class="field"><label>系统提示词</label>
         <textarea class="txt" id="ai-prompt"></textarea>
         <p class="hint" id="ai-keyhint"></p></div>
@@ -430,6 +446,14 @@ async function loadAI() {
   $('ai-baseurl').value = c.ai.base_url || '';
   $('ai-model').value = c.ai.model || '';
   $('ai-pickmodel').value = c.ai.pick_model || '';
+  $('ai-mode').value = c.ai.mode || 'direct';
+  $('ai-consoleurl').value = c.ai.console_url || '';
+  $('ai-session').value = c.ai.session || '';
+  $('ai-timeouts').value = c.ai.timeout_s || '';
+  $('run-info').textContent = '运行环境: 服务端口 :'
+    + (c.stream && c.stream.port)
+    + ' (端口改动需改 config.json 重启) · 音箱 '
+    + ((c.device && c.device.hardware) || '未配置');
   $('ai-prompt').value = c.ai.prompt || '';
   $('cf-enabled').checked = (c.confirm && c.confirm.enabled) || false;
   $('cf-music').value = (c.confirm && c.confirm.music) || '';
@@ -465,6 +489,10 @@ async function saveAI() {
   c.ai.base_url = $('ai-baseurl').value.trim();
   c.ai.model = $('ai-model').value.trim();
   c.ai.pick_model = $('ai-pickmodel').value.trim();
+  c.ai.mode = $('ai-mode').value;
+  c.ai.console_url = $('ai-consoleurl').value.trim();
+  c.ai.session = $('ai-session').value.trim();
+  c.ai.timeout_s = parseInt($('ai-timeouts').value, 10) || 0; // 0 → 后端 Normalize 归默认 45
   c.ai.prompt = $('ai-prompt').value.trim();
   c.ai.api_key = ''; // 空=后端保留旧值
   // confirm 从当前 DOM 读回, 防 PUT 全量时丢失刚改未存的文案
