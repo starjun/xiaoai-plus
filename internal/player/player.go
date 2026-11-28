@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -302,7 +303,10 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 	if len(songs) == 0 {
 		return fmt.Errorf("未搜到: %s", kw)
 	}
-	ranked := router.Rank(songs, kw, "")
+	// [patch 2026-11-28 七里香案] "X的Y" / "X Y" 结构拆歌手, 喂给评分器 ar 参数:
+	// kw="周杰伦的七里香" → 名=七里香 歌手=周杰伦 (artist 命中 1000 分, 干净胜出)
+	kwFor, arFor := splitArtistKw(kw, songs)
+	ranked := router.Rank(songs, kwFor, arFor)
 	// 打印 top 决策过程 (排障锚点, 对齐旧站"排序后列表信息")
 	for i, rs := range ranked {
 		if i >= 3 && !router.IsCategoryKeyword(kw) {
@@ -330,4 +334,34 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 	}
 	// 具体歌名: top1 单曲开全部循环队(只在队列含 top1, 后续由类目别的方式推进)
 	return p.PlayList(ctx, []music.Song{ranked[0].Song}, "top1:"+kw)
+}
+
+// splitArtistKw: "X的Y" / "X Y" 结构且 X 真是结果集歌手时, 拆 kw 成 (歌名, 歌手)
+// 保障: "你的样子" 这类歌名自带"的"——先验证 X 出现在结果的 artist 字段里才敢拆,
+// 验证不过就整串当歌名 (评分器 Contains 方向还有一道弱命中兜底)。
+func splitArtistKw(kw string, songs []music.Song) (string, string) {
+	// 优先 "的" 分隔, 其次空格 (api/v1 "周杰伦 晴天" 拼接格式)
+	sep, sepLen := "", 0
+	if i := strings.Index(kw, "的"); i > 0 {
+		sep, sepLen = "的", len("的")
+	} else if i := strings.Index(kw, " "); i > 0 {
+		sep, sepLen = " ", 1
+	}
+	if sep == "" {
+		return kw, ""
+	}
+	i := strings.Index(kw, sep)
+	left := strings.TrimSpace(kw[:i])
+	right := strings.TrimSpace(kw[i+sepLen:])
+	lr, rr := []rune(left), []rune(right)
+	// 歌手 2~6 字, 歌名侧 2~12 字
+	if len(lr) < 2 || len(lr) > 6 || len(rr) < 2 || len(rr) > 12 {
+		return kw, ""
+	}
+	for _, s := range songs {
+		if strings.Contains(s.Artist, left) {
+			return right, left
+		}
+	}
+	return kw, ""
 }

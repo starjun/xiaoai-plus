@@ -63,6 +63,11 @@ func Score(s *music.Song, kw, ar string) int {
 			titleScore = 300
 		case strings.Contains(title, kw):
 			titleScore = 200
+		case strings.Contains(kw, title):
+			// [patch 2026-11-28 七里香案] 反向包含: kw="周杰伦的七里香"/"周杰伦 晴天"
+			// 里完整含着 title="七里香"/"晴天" → 弱命中。精确(400/300/200 前三 case)
+			// 仍然优先; 弱命中 200 与 famous bias 同级, 名歌手本尊靠 artist 分胜出。
+			titleScore = 200
 		}
 	}
 	artistScore := 0
