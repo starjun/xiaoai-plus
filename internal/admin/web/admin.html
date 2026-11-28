@@ -263,7 +263,6 @@ async function api(path, opts={}) {
 function honorDirty() {
   dirty = true;
   $('dirty').innerHTML = '<span class="unsaved">·有未保存修改</span>';
-  $('savebtn').disabled = true;
 }
 function clearDirty() {
   dirty = false; $('dirty').innerHTML = ''; $('savebtn').disabled = false;
@@ -397,12 +396,16 @@ async function switchScn(name) {
 
 /* ============ 保存 ============ */
 async function saveScenarios(silent) {
+  $('savebtn').disabled = true; // 防连点 (修复: 以前 honorDirty 里禁用导致删除后按钮永久灰死)
   try {
     await api('/api/scenarios', { method:'PUT',
       body: JSON.stringify({ scenarios, active }) });
     clearDirty();
     if (!silent) toast('已保存并热生效 ✓');
-  } catch (e) { toast('保存失败: '+e.message, 3000); }
+  } catch (e) {
+    $('savebtn').disabled = false;
+    toast('保存失败: '+e.message, 3000);
+  }
 }
 
 /* ============ 开关 ============ */
