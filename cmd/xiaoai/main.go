@@ -141,6 +141,8 @@ func main() {
 	streamPort := cfg.Stream.Port
 	pl := player.New(dev, cl, player.StreamConfig{Host: streamHost, Port: streamPort, Silence: abs}, state.AIClient(),
 		filepath.Join(filepath.Dir(config.Path()), "state", "player.json")) // B案: 快照路径
+	// M13: 搜索白名单热生效 — music.sources (含 music-api 启停 soda 联动) 即改即用, 无需重启
+	pl.SourcesFn = func() []string { return state.Cfg().Music.Sources }
 	go func() {
 		mux := pl.Mux()
 		// M7: 管理后台与流服务同进程同端口 (单入口: :18092 /admin /api/* /stream)
@@ -153,13 +155,13 @@ func main() {
 			Online:   func() bool { return dev != nil && dev.Presence == "online" }, // 启动时快照
 			Passport: passport,
 			MinaCl:   cl,
-			Heal:      authSelfHeal, // M11: watchdog L1 双源续期钩子
-			Now:       func() any { return pl.Snapshot() }, // M12: 播放态只读导出
+			Heal:     authSelfHeal,                        // M11: watchdog L1 双源续期钩子
+			Now:      func() any { return pl.Snapshot() }, // M12: 播放态只读导出
 			QueueAppend: func(ctx context.Context, songs []music.Song) error { // M12.2: 后台加歌
 				return pl.Append(ctx, songs, "admin-add")
 			},
 			QueueClear: pl.Clear,   // M12.2: 后台清空播放列表 (掐播+清快照+清队列)
-			QueueLoop:  pl.SetLoop,  // M12.2: 循环模式热切
+			QueueLoop:  pl.SetLoop, // M12.2: 循环模式热切
 		})
 		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
 		// M10: 待绑定模式不挂 v1 (dev nil 会炸播放链; 扫码+重启后自动恢复)

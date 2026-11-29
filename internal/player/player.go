@@ -42,6 +42,8 @@ type Player struct {
 	stopCh   chan struct{}
 	stopped  func() // 播放停止回调(触发台)
 	snapPath string // B案: 队列快照路径 (空=不持久化)
+
+	SourcesFn func() []string // M13: 搜索白名单解析 (main 注入 State 快照闭包; nil=默认源)
 }
 
 func New(dev *mina.Device, c *mina.Client, cfg StreamConfig, llm *provider.Client, snapPath string) *Player {
@@ -420,7 +422,11 @@ func (p *Player) Snapshot() Snapshot {
 //
 //	类目词(A3): 排序后 top20 整单循环; 具体歌名: top1 单曲
 func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
-	songs := music.Search(ctx, kw)
+	srcs := []string(nil)
+	if p.SourcesFn != nil { // M13: 白名单热生效 (music.sources 含 soda 联动)
+		srcs = p.SourcesFn()
+	}
+	songs := music.Search(ctx, kw, music.ActiveSources(srcs)...)
 	if len(songs) == 0 {
 		return fmt.Errorf("未搜到: %s", kw)
 	}

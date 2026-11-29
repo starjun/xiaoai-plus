@@ -359,6 +359,7 @@
     <span class="seg" id="music-tabs">
       <button data-t="play" onclick="location.hash='#/music/play'">播放</button>
       <button data-t="cfg" onclick="location.hash='#/music/cfg'">配置</button>
+      <button data-t="api" onclick="location.hash='#/music/api'">Music API</button>
     </span>
   </div>
 
@@ -421,6 +422,62 @@
   <div class="card">
     <h2>音乐日志 <span class="r hint">开播 · 拉流 · 口令</span></h2>
     <pre class="log" id="mlog">…</pre>
+  </div>
+
+  </div>
+
+  <!-- ===== Music API Tab (M13): 汽水上游凭证配置 + 连通实测 ===== -->
+  <div data-mtab="api" hidden>
+
+  <div class="card">
+    <h2>汽水音乐 API
+      <span class="r seg" id="mapi-sw-seg">
+        <button data-e="on" onclick="mApiToggle(true)">启用 soda 源</button><button data-e="off" onclick="mApiToggle(false)">停用</button>
+      </span></h2>
+    <p class="hint" style="margin-bottom:10px">
+      soda 解密链已在库内 (music-lib soda.DecryptAudio, 加密 fMP4 →服务端解密→明文 m4a/flac)。
+      当前卡点为上游匿名风控 (搜索空 body + PlayAuth 空)。在此配置凭证后点下方「连通实测」逐项验证,
+      通过后 soda 即可归队搜索白名单参与点歌。</p>
+    <div class="grid2">
+      <div><label class="fl">sessionid <span class="hint">(抖音 App 扫码登录所得)</span></label>
+        <input class="txt" id="mq-sessionid" placeholder="QR 扫码 cookie; 配上后 PlayAuth 走登录态"></div>
+      <div><label class="fl">X-Helios <span class="hint">(PC 搜索签名头, 抓包注入)</span></label>
+        <input class="txt" id="mq-xhelios" placeholder="留空 = 匿名试搜 (常态 403)"></div>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <div><label class="fl">X-Medusa</label><input class="txt" id="mq-xmedusa" placeholder="与 X-Helios 同源抓包"></div>
+      <div><label class="fl">device_id <span class="hint">(空=每次实测运行时随机)</span></label>
+        <input class="txt" id="mq-deviceid" placeholder="19 位数字; 固定可降低风控波动"></div>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <div><label class="fl">install_id (iid)</label><input class="txt" id="mq-iid" placeholder="可选"></div>
+      <div><label class="fl">fp (指纹参数)</label><input class="txt" id="mq-fp" placeholder="可选, 留空则用 device_id"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" onclick="mApiSave()">保存配置</button>
+      <span class="hint" id="mapi-sources-now">白名单: 加载中…</span>
+    </div>
+    <p class="hint" style="margin-top:10px">
+      保存语义同账号卡: 全量替换, 空字段=清除; 表单回显已存真值。「启用 soda 源」联动
+      music.sources 白名单 (启停即改即用, 搜索拿 soda 空结果不饿死 kuwo/migu)。</p>
+  </div>
+
+  <div class="card">
+    <h2>上游连通实测 <span class="r hint">真实打上游 · 只报关键结论</span></h2>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn" onclick="mApiTest()">跑一轮实测 (≤24s)</button>
+      <span class="hint">① discover 匿名通道 · ② pc_search 签名通道 · ③ media_player 播放字段</span>
+    </div>
+    <div class="tl" id="mapi-test-out"><p class="hint">尚未测试 — 保存配置后点左侧按钮。</p></div>
+  </div>
+
+  <div class="card">
+    <h2>来源说明</h2>
+    <p class="hint" style="line-height:1.9">
+      · 调型 1:1 平移 github.com/guohuiyuan…/qishui-api (MIT) 已验证请求格式 (Luna App/PC 双 UA)。<br>
+      · sessionid 获取: 汽水「我的-登录」走抖音 QR 流程后抓包 extracting; 与手机端并用有风控水位概率。<br>
+      · X-Helios / X-Medusa: 汽水 PC 客户端或浏览器版抓包所得的签名响应头, 有代际更新风险 (过期→需重抓)。<br>
+      · 三项全绿≠版权合规: 解密与下载仅限个人学习用途 (与 kuwo/migu 直链同水位)。</p>
   </div>
 
   </div>
@@ -502,7 +559,7 @@ function route() {
   document.querySelectorAll('[data-view]').forEach(s =>
     s.hidden = s.dataset.view !== v);
   if (v === 'logs') loadLogs(true);
-  if (v === 'music') { musicTab(parts[1] === 'cfg' ? 'cfg' : 'play'); }
+  if (v === 'music') { musicTab(['play','cfg','api'].includes(parts[1]) ? parts[1] : 'play'); }
   if (v === 'general') { loadAuth(); loadScn(); }
   if (v === 'ai') { aiCfgLoad(); }
 }
@@ -515,6 +572,7 @@ function musicTab(t) {
   document.querySelectorAll('[data-mtab]').forEach(d =>
     d.hidden = d.dataset.mtab !== t);
   if (t === 'play') { loadNow(); mhistLoad(); }
+  else if (t === 'api') { mApiLoad(); }
   else { wdLoad(); srcRender(); }
 }
 window.addEventListener('hashchange', route);
@@ -789,6 +847,60 @@ async function histClear() {
     await api('/api/music/history/clear', {method:'POST'});
     mhistLoad(); toast('最近播放已清空 ✓');
   } catch (e) { toast('清空失败: ' + e.message, 3000); }
+}
+
+/* ================= Music API (M13): 汽水上游凭证配置 + 连通实测 ================= */
+let mapiEnabled = false;
+function mApiSyncForm(d) { // 真值回填表单 (M11.1 回显拍板同制)
+  mapiEnabled = d.enabled;
+  $('mq-sessionid').value = d.sessionid || '';
+  $('mq-xhelios').value = d.x_helios || '';
+  $('mq-xmedusa').value = d.x_medusa || '';
+  $('mq-deviceid').value = d.device_id || '';
+  $('mq-iid').value = d.install_id || '';
+  $('mq-fp').value = d.fp || '';
+  document.querySelectorAll('#mapi-sw-seg button').forEach(b =>
+    b.classList.toggle('on', b.dataset.e === (mapiEnabled ? 'on' : 'off')));
+  $('mapi-sources-now').textContent = '白名单: ' + ((d.sources_now || []).join(' · ') || '(默认 kuwo/migu)');
+}
+async function mApiLoad() {
+  try { mApiSyncForm(await api('/api/musicapi')); }
+  catch (e) { toast('music-api 读失败: ' + e.message, 3000); }
+}
+function mApiToggle(v) { mapiEnabled = v;
+  document.querySelectorAll('#mapi-sw-seg button').forEach(b =>
+    b.classList.toggle('on', b.dataset.e === (v ? 'on' : 'off')));
+  toast((v ? '启用' : '停用') + ' soda 源 — 点「保存配置」生效');
+}
+async function mApiSave() {
+  const body = {
+    enabled: mapiEnabled,
+    sessionid: $('mq-sessionid').value.trim(),
+    x_helios: $('mq-xhelios').value.trim(),
+    x_medusa: $('mq-xmedusa').value.trim(),
+    device_id: $('mq-deviceid').value.trim(),
+    install_id: $('mq-iid').value.trim(),
+    fp: $('mq-fp').value.trim(),
+  };
+  try {
+    const r = await api('/api/musicapi', {method:'POST', body: JSON.stringify(body)});
+    $('mapi-sources-now').textContent = '白名单: ' + ((r.sources_now || []).join(' · ') || '(默认 kuwo/migu)');
+    toast('Music API 配置已保存 ✓ 热生效');
+  } catch (e) { toast('保存失败: ' + e.message, 3000); }
+}
+async function mApiTest() {
+  const out = $('mapi-test-out');
+  out.innerHTML = '<p class="hint">探测中… (上游三位, 每项 8s 超时)</p>';
+  try {
+    const r = await api('/api/musicapi/test', {method:'POST'});
+    const names = {discover: '① 匿名发现页 (Luna App 通道)',
+                   pc_search: '② PC 搜索 (签名通道, 关键词「周杰伦」)',
+                   media_player: '③ 播放信息 (加密直链/spade_a 实测)'};
+    out.innerHTML = (r.items || []).map(it =>
+      `<div class="it"><div class="song"><span class="pill" style="font-size:11px">${it.ok ? '✅ 通' : '❌ 挡'}</span>
+        &nbsp;${names[it.name] || esc(it.name)} <span class="hint">${it.ms}ms</span></div>
+        <div class="tm">${esc(it.detail)}</div></div>`).join('');
+  } catch (e) { out.innerHTML = '<p class="hint">实测失败: ' + esc(e.message) + '</p>'; }
 }
 
 /* ---- M12.2: 播放列表清空 + 搜索点歌 ---- */

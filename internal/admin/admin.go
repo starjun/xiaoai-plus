@@ -73,10 +73,12 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/player/now", apiPlayerNow(deps))
 	mux.HandleFunc("/api/music/history", apiMusicHistory(deps))
 	mux.HandleFunc("/api/music/history/clear", apiMusicHistoryClear)
-	mux.HandleFunc("/api/music/search", apiMusicSearch)
+	mux.HandleFunc("/api/music/search", apiMusicSearch(st))
 	mux.HandleFunc("/api/queue/add", apiQueueAdd(deps))
 	mux.HandleFunc("/api/queue/clear", apiQueueClear(deps))
 	mux.HandleFunc("/api/queue/loop", apiQueueLoop(deps))
+	mux.HandleFunc("/api/musicapi", apiMusicAPI(st))      // M13: music-api 配置管理 (GET/POST)
+	mux.HandleFunc("/api/musicapi/test", apiMusicAPITest(st)) // M13: 上游连通三位实测
 	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl, heal: deps.Heal})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
 }

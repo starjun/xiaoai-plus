@@ -22,7 +22,7 @@ type AI struct {
 	Mode       string `json:"mode"`        // qwenpaw=走本机 console agent; 空/direct=直调 LLM 网关(兼兜底)
 	ConsoleURL string `json:"console_url"` // qwenpaw 默认 http://127.0.0.1:8088
 	Session    string `json:"session"`     // 独立 speaker 会话, 默认 "speaker" (console 聊天列表可见)
-	TimeoutS   int     `json:"timeout_s"`  // 单轮总预算秒, 默认 45
+	TimeoutS   int    `json:"timeout_s"`   // 单轮总预算秒, 默认 45
 
 	// AI 选歌专用模型 (2026-11-28 用户指定 GLM-5.3-Flash: 快); 空=跟随 Model
 	PickModel string `json:"pick_model,omitempty"`
@@ -75,6 +75,20 @@ type Account struct {
 	DingtalkSecret  string `json:"dingtalk_secret,omitempty"`  // 加签密钥 (未开加签可空)
 }
 
+// MusicAPI: 汽水音乐上游凭证 (M13 music-api tab, 2026-11-29) —— soda 源归队的材料来源
+// 现状: soda 匿名态双风控 (搜索空 body + PlayAuth 空); sessionid/签名头注入后即归队。
+// 保存语义沿 M11.1 账密拍板: 全量替换 + 回显真值 (回填表单), 空字段=清除。
+// sessionid/x_helios 同 password: 明文落 config.json (600), 仅供上游验签/账号态重放。
+type MusicAPI struct {
+	Enabled   bool   `json:"enabled"`              // true=soda 进搜索白名单 (联动 music.sources)
+	SessionID string `json:"sessionid,omitempty"`  // 抖音 QR 扫码 sessionid (汽水登录态)
+	XHelios   string `json:"x_helios,omitempty"`   // PC 搜索签名 header X-Helios (抓包注入)
+	XMedusa   string `json:"x_medusa,omitempty"`   // PC 搜索签名 header X-Medusa
+	DeviceID  string `json:"device_id,omitempty"`  // PC 设备标识; 空=运行时随机探测
+	InstallID string `json:"install_id,omitempty"` // PC install_id (iid)
+	FP        string `json:"fp,omitempty"`         // 指纹 (fp 参数)
+}
+
 type Config struct {
 	AI     AI     `json:"ai"`
 	Music  Music  `json:"music"`
@@ -92,6 +106,9 @@ type Config struct {
 
 	// M11 账号保活工程 (2026-11-29): L2 账密复活 + L3 钉钉报警的材料
 	Account Account `json:"account"`
+
+	// M13 music-api (2026-11-29): 汽水音乐上游凭证 — admin「音乐服务 · Music API」tab 读写
+	MusicAPI MusicAPI `json:"music_api"`
 }
 
 // 默认值与旧栈 setting.json 口令表对齐 (引擎内置兜底; config.json 可覆盖)

@@ -73,5 +73,14 @@
   "device": {
     "did": "<你的音箱 did, 见下文说明>",
     "hardware": "<你的型号, 如 S12>"
+  },
+  "music_api": {
+    "enabled": false,
+    "sessionid": "",
+    "x_helios": "",
+    "x_medusa": "",
+    "device_id": "",
+    "install_id": "",
+    "fp": ""
   }
 }

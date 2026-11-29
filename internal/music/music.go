@@ -16,9 +16,20 @@ import (
 
 // 白名单: kuwo 128k 稳定 / migu 无损原版权
 // soda 代码链已完工(internal/music/soda.go) 但上游匿名态双风控:
-//   ① /luna/search 200+空body   ② PlayAuth len=0(密钥绑账号, QR 登录拿 cookie 后归队)
+//
+//	① /luna/search 200+空body   ② PlayAuth len=0(密钥绑账号, QR 登录拿 cookie 后归队)
+//
 // 实测证据: tests/fixtures/acceptance-m0.md M3 尾款记录
 var DefaultSources = []string{"kuwo", "migu"}
+
+// ActiveSources: M13 —— 配置白名单生效化 (music.sources 非空则按它, 否则回落默认)
+// 由调用方注入 State 快照 (player.SourcesFn / admin API), 热换配置即刻生效。
+func ActiveSources(cfgSources []string) []string {
+	if len(cfgSources) > 0 {
+		return cfgSources
+	}
+	return DefaultSources
+}
 
 type Song = model.Song
 
@@ -64,9 +75,9 @@ func Search(ctx context.Context, keyword string, sources ...string) []Song {
 
 // Resolved: 可播直链
 type Resolved struct {
-	URL      string
-	Quality  string
-	Ext      string
+	URL     string
+	Quality string
+	Ext     string
 }
 
 // ResolveURL: 曲目 → 可播直链 (平移 StreamMusic 的 ResolveDownloadURL 调用)
@@ -87,8 +98,8 @@ func ResolveURL(song Song, quality string) (Resolved, error) {
 
 // 防盗链头 (1:1 平移 handler.buildReq; fixtures D3)
 const (
-	uaCommon = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
-	uaMobile = "Mozilla/5.0 (iPhone; CPU iPhone OS 9_1 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Version/9.0 Mobile/13B143 Safari/601.1"
+	uaCommon    = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+	uaMobile    = "Mozilla/5.0 (iPhone; CPU iPhone OS 9_1 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Version/9.0 Mobile/13B143 Safari/601.1"
 	refNetease  = "http://music.163.com/"
 	refBilibili = "https://www.bilibili.com/"
 	refMigu     = "http://music.migu.cn/"

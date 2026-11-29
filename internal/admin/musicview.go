@@ -121,60 +121,63 @@ func apiMusicHistoryClear(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/music/search?q=关键词 ----
 // 白名单源并行搜索, 返回瘦身候选 (URL/直链不下发前端 — 队列播放走 /stream 动态取链)。
 // 前端选中后原样回传 POST /api/queue/add。
-func apiMusicSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if q == "" {
-		http.Error(w, "q required", 400)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-	defer cancel()
-	songs := music.Search(ctx, q)
-	// 2026-11-29 统一口径: 与语音主链共用 music.QualityGate 卫生清洗
-	// (试听碎片/dur0 黑户/翻唱标签出候选), 后台所见 = 音箱所播。
-	clean := music.QualityGate(songs)
-	if len(clean) == 0 {
-		clean = songs // 清洗全灭 → 退回原始列表, 搜索结果不为空
-	}
-	// 呈现排序: 歌名全等+歌手锚 > 歌名全等 > 含词 > 其余 (稳定序)。
-	// 注意: 这是"人看屏幕挑歌"的展示序 — 语音链的 AI 选歌与此互补,
-	// 场景不同故不调 AI Pick (后台本就是人脑在挑)。
-	fields := strings.Fields(q)
-	qName := fields[0]
-	qArtist := strings.Join(fields[1:], "")
-	seen := map[string]bool{}
-	type cand struct {
-		s music.Song
-		k int
-	}
-	var all []cand
-	for _, s := range clean {
-		key := s.Name + "|" + s.Artist
-		if seen[key] {
-			continue // 跨源同名同曲去重
+// M13: 源白名单热生效 (st 配置快照; 与语音主链同口径)。
+func apiMusicSearch(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if q == "" {
+			http.Error(w, "q required", 400)
+			return
 		}
-		seen[key] = true
-		score := 0
-		switch {
-		case s.Name == qName && (qArtist == "" || strings.Contains(s.Artist, qArtist)):
-			score = 3
-		case s.Name == qName:
-			score = 2
-		case strings.Contains(s.Name, qName) || strings.Contains(s.Artist, q):
-			score = 1
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		songs := music.Search(ctx, q, music.ActiveSources(st.Cfg().Music.Sources)...)
+		// 2026-11-29 统一口径: 与语音主链共用 music.QualityGate 卫生清洗
+		// (试听碎片/dur0 黑户/翻唱标签出候选), 后台所见 = 音箱所播。
+		clean := music.QualityGate(songs)
+		if len(clean) == 0 {
+			clean = songs // 清洗全灭 → 退回原始列表, 搜索结果不为空
 		}
-		all = append(all, cand{s, score})
-	}
-	// 稳定倒序: 按得分排序, 同分保持源返回次序 (sort.SliceStable)
-	sort.SliceStable(all, func(i, j int) bool { return all[i].k > all[j].k })
-	out := make([]music.Song, 0, len(all))
-	for _, c := range all {
-		out = append(out, c.s)
-		if len(out) >= 16 {
-			break
+		// 呈现排序: 歌名全等+歌手锚 > 歌名全等 > 含词 > 其余 (稳定序)。
+		// 注意: 这是"人看屏幕挑歌"的展示序 — 语音链的 AI 选歌与此互补,
+		// 场景不同故不调 AI Pick (后台本就是人脑在挑)。
+		fields := strings.Fields(q)
+		qName := fields[0]
+		qArtist := strings.Join(fields[1:], "")
+		seen := map[string]bool{}
+		type cand struct {
+			s music.Song
+			k int
 		}
+		var all []cand
+		for _, s := range clean {
+			key := s.Name + "|" + s.Artist
+			if seen[key] {
+				continue // 跨源同名同曲去重
+			}
+			seen[key] = true
+			score := 0
+			switch {
+			case s.Name == qName && (qArtist == "" || strings.Contains(s.Artist, qArtist)):
+				score = 3
+			case s.Name == qName:
+				score = 2
+			case strings.Contains(s.Name, qName) || strings.Contains(s.Artist, q):
+				score = 1
+			}
+			all = append(all, cand{s, score})
+		}
+		// 稳定倒序: 按得分排序, 同分保持源返回次序 (sort.SliceStable)
+		sort.SliceStable(all, func(i, j int) bool { return all[i].k > all[j].k })
+		out := make([]music.Song, 0, len(all))
+		for _, c := range all {
+			out = append(out, c.s)
+			if len(out) >= 16 {
+				break
+			}
+		}
+		writeJSON(w, map[string]any{"songs": out})
 	}
-	writeJSON(w, map[string]any{"songs": out})
 }
 
 // ---- POST /api/queue/add ----
