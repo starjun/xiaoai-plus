@@ -355,7 +355,25 @@
 
 <!-- ================= 音乐服务 ================= -->
 <section data-view="music" hidden>
-  <div class="pagehead"><h1>音乐服务</h1><p>播放列表 · 曲库口令 · 播放记录 · 日志</p></div>
+  <div class="pagehead"><h1>音乐服务</h1>
+    <span class="seg" id="music-tabs">
+      <button data-t="play" onclick="location.hash='#/music/play'">播放</button>
+      <button data-t="cfg" onclick="location.hash='#/music/cfg'">配置</button>
+    </span>
+  </div>
+
+  <!-- ===== 播放 Tab: 音乐软件功能 ===== -->
+  <div data-mtab="play">
+
+  <div class="card">
+    <h2>搜索点歌 <span class="r hint">白名单源搜索 · 加入播放列表</span></h2>
+    <div class="row" style="margin-bottom:12px">
+      <input class="txt" id="mq" placeholder="歌名 / 歌手, 如: 七里香 周杰伦" style="flex:1"
+             onkeydown="if(event.key==='Enter')mSearch()">
+      <button class="btn" onclick="mSearch()">搜索</button>
+    </div>
+    <div id="mres"></div>
+  </div>
 
   <div class="card">
     <h2>播放列表
@@ -370,14 +388,15 @@
   </div>
 
   <div class="card">
-    <h2>搜索点歌 <span class="r hint">白名单源搜索 · 加入播放列表</span></h2>
-    <div class="row" style="margin-bottom:12px">
-      <input class="txt" id="mq" placeholder="歌名 / 歌手, 如: 七里香 周杰伦" style="flex:1"
-             onkeydown="if(event.key==='Enter')mSearch()">
-      <button class="btn" onclick="mSearch()">搜索</button>
-    </div>
-    <div id="mres"></div>
+    <h2>最近播放
+      <span class="r"><button class="btn ghost sm" onclick="histClear()">清空记录</button></span></h2>
+    <div class="tl" id="mhist"><p class="hint">加载中…</p></div>
   </div>
+
+  </div>
+
+  <!-- ===== 配置 Tab ===== -->
+  <div data-mtab="cfg" hidden>
 
   <div class="card">
     <h2>曲库口令 <span class="r hint" id="wd-count">–</span></h2>
@@ -393,14 +412,17 @@
   </div>
 
   <div class="card">
-    <h2>最近播放
-      <span class="r"><button class="btn ghost sm" onclick="histClear()">清空记录</button></span></h2>
-    <div class="tl" id="mhist"><p class="hint">加载中…</p></div>
+    <h2>白名单源 <span class="r hint" id="src-count">–</span></h2>
+    <div class="chips" id="src-chips"><span class="hint">加载中…</span></div>
+    <p class="hint" style="margin-top:11px">gomusic 白名单并行搜索，候选统一过 music.QualityGate 卫生清洗（试听碎片/翻唱标签不入列）。
+      kuwo / migu 匿名零配置；被禁源（soda 等）需 QR 登录 cookie（cookies.json）才能复活，改启停请编辑 config 后重启。</p>
   </div>
 
   <div class="card">
     <h2>音乐日志 <span class="r hint">开播 · 拉流 · 口令</span></h2>
     <pre class="log" id="mlog">…</pre>
+  </div>
+
   </div>
 </section>
 
@@ -470,19 +492,30 @@ const loopName = l => ({one:'单曲循环',all:'列表循环',seq:'顺序播放'
 
 /* ================= 路由 ================= */
 const VIEWS = ['home','general','music','ai','logs'];
-let curView = 'home';
+let curView = 'home', curMTab = 'play';
 function route() {
-  const h = (location.hash || '#/').replace('#/','');
-  const v = VIEWS.includes(h) ? h : 'home';
+  const parts = (location.hash || '#/').replace('#/','').split('/');
+  const v = VIEWS.includes(parts[0]) ? parts[0] : 'home';
   curView = v;
   document.querySelectorAll('nav a').forEach(a =>
     a.classList.toggle('on', a.dataset.v === v));
   document.querySelectorAll('[data-view]').forEach(s =>
     s.hidden = s.dataset.view !== v);
   if (v === 'logs') loadLogs(true);
-  if (v === 'music') { mhistLoad(); wdLoad(); }
+  if (v === 'music') { musicTab(parts[1] === 'cfg' ? 'cfg' : 'play'); }
   if (v === 'general') { loadAuth(); loadScn(); }
   if (v === 'ai') { aiCfgLoad(); }
+}
+/* 音乐服务子菜单: play=播放器功能 / cfg=配置类 (M12.4) */
+function musicTab(t) {
+  if (!document.querySelector('[data-mtab="cfg"]')) { t = 'play'; } // DOM 未就绪兜底
+  curMTab = t;
+  document.querySelectorAll('#music-tabs button').forEach(b =>
+    b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('[data-mtab]').forEach(d =>
+    d.hidden = d.dataset.mtab !== t);
+  if (t === 'play') { loadNow(); mhistLoad(); }
+  else { wdLoad(); srcRender(); }
 }
 window.addEventListener('hashchange', route);
 
@@ -665,6 +698,18 @@ function renderScn(active) {
   $('scn-chips').innerHTML = SCN.map(s =>
     `<span class="chip ${s.name === active ? 'on' : ''}" onclick="scnSwitch('${esc(s.name)}')">${esc(s.name)}
       <span class="hint">· ${Object.keys(s.word_dict || {}).length} 词</span></span>`).join('');
+  srcRender();
+}
+
+/* M12.4: 白名单源渲染 (音乐配置 Tab) — SCN 已在 loadScn/wdLoad 拉取 */
+function srcRender() {
+  const scn = SCN.length ? SCN.find(s => s.name === SCN._active) || SCN[0] : null;
+  if (!scn) return;                       // 数据未加载, wdLoad 回调会再触发
+  const srcs = scn.sources || [];
+  $('src-count').textContent = srcs.length + ' 个并行源';
+  $('src-chips').innerHTML = srcs.map(t =>
+    `<span class="chip on">${esc(t)}</span>`).join('') +
+    `<span class="hint" style="align-self:center">失败源静默降级, 白名单只剩可用源</span>`;
 }
 async function scnSwitch(name) {
   try { await api('/api/scenarios', {method:'PUT',
@@ -684,6 +729,7 @@ async function wdLoad() {
   try {
     const d = await api('/api/scenarios');
     SCN = d.scenarios;
+    SCN._active = d.active;                // M12.4: srcRender/词表标题用
     const scn = SCN.find(s => s.name === d.active) || SCN[0];
     const dict = scn.word_dict || {};
     WDS = Object.entries(dict).map(([k, v]) => ({k, v}));
