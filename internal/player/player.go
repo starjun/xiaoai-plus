@@ -127,6 +127,25 @@ func (p *Player) PlayList(ctx context.Context, songs []music.Song, listName stri
 	return p.playCurrent(ctx, listName)
 }
 
+// M12.2: 后台搜索加歌 — 追加到队列尾
+// 空闲态(未播+空队)追加后自动起播首曲; 播放中/暂停态只入队不动当前播放。
+func (p *Player) Append(ctx context.Context, songs []music.Song, listName string) error {
+	p.mu.Lock()
+	if len(songs) == 0 {
+		p.mu.Unlock()
+		return nil
+	}
+	wasIdle := !p.playing && len(p.q) == 0
+	p.q = append(p.q, songs...)
+	p.mu.Unlock()
+	if wasIdle {
+		p.cur = 0
+		return p.playCurrent(ctx, listName) // 快照在 playCurrent 内落盘
+	}
+	p.saveSnap()
+	return nil
+}
+
 func (p *Player) URL(s music.Song) string {
 	q := url.Values{}
 	q.Set("id", s.ID)
@@ -270,6 +289,19 @@ func (p *Player) IsPlaying() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.playing
+}
+
+// M12.2: 后台「清空播放列表」 — Stop(掐播+清恢复点) + 队列清零。
+// Stop 原语义只停播不动 p.q, 页面上队列残留不符合"清空"直觉, 故包一层。
+func (p *Player) Clear(ctx context.Context) error {
+	if err := p.Stop(ctx); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.q = nil
+	p.cur = 0
+	p.mu.Unlock()
+	return nil
 }
 
 // ── B案(2026-11-28): 播放队列断点恢复 ─────────────────────────

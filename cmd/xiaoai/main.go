@@ -23,6 +23,7 @@ import (
 	"github.com/mac/xiaoai-plus/internal/admin"
 	"github.com/mac/xiaoai-plus/internal/config"
 	"github.com/mac/xiaoai-plus/internal/mina"
+	"github.com/mac/xiaoai-plus/internal/music"
 	"github.com/mac/xiaoai-plus/internal/player"
 	"github.com/mac/xiaoai-plus/internal/provider"
 	"github.com/mac/xiaoai-plus/internal/router/command"
@@ -154,6 +155,11 @@ func main() {
 			MinaCl:   cl,
 			Heal:      authSelfHeal, // M11: watchdog L1 双源续期钩子
 			Now:       func() any { return pl.Snapshot() }, // M12: 播放态只读导出
+			QueueAppend: func(ctx context.Context, songs []music.Song) error { // M12.2: 后台加歌
+				return pl.Append(ctx, songs, "admin-add")
+			},
+			QueueClear: pl.Clear,   // M12.2: 后台清空播放列表 (掐播+清快照+清队列)
+			QueueLoop:  pl.SetLoop,  // M12.2: 循环模式热切
 		})
 		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
 		// M10: 待绑定模式不挂 v1 (dev nil 会炸播放链; 扫码+重启后自动恢复)

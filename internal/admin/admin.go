@@ -17,6 +17,7 @@ import (
 
 	"github.com/mac/xiaoai-plus/internal/config"
 	"github.com/mac/xiaoai-plus/internal/mina"
+	"github.com/mac/xiaoai-plus/internal/music"
 )
 
 // ErrReject: 请求语义错误 (4xx), 区别于内部错误 (5xx)
@@ -54,6 +55,10 @@ type Deps struct {
 	Heal func(ctx context.Context) error
 	// M12 (2026-11-29): 后台改版 — 播放态只读导出 (main 注 pl.Snapshot 闭包; nil=播放器不可用)
 	Now func() any
+	// M12.2 (2026-11-29): 后台队列管理 (main 注 pl 绑定方法; nil=相关 API 关闭)
+	QueueAppend func(ctx context.Context, songs []music.Song) error // 追加(空闲态自动起播)
+	QueueClear  func(ctx context.Context) error                     // 清空(=Stop, B案语义不留恢复点)
+	QueueLoop   func(mode string)                                   // 循环模式 (one/all/seq/sin/random)
 }
 
 // Mount: 把管理后台路由挂到既有 mux (单进程单端口)
@@ -68,6 +73,10 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/player/now", apiPlayerNow(deps))
 	mux.HandleFunc("/api/music/history", apiMusicHistory(deps))
 	mux.HandleFunc("/api/music/history/clear", apiMusicHistoryClear)
+	mux.HandleFunc("/api/music/search", apiMusicSearch)
+	mux.HandleFunc("/api/queue/add", apiQueueAdd(deps))
+	mux.HandleFunc("/api/queue/clear", apiQueueClear(deps))
+	mux.HandleFunc("/api/queue/loop", apiQueueLoop(deps))
 	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl, heal: deps.Heal})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
 }

@@ -5,16 +5,20 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mac/xiaoai-plus/internal/config"
+	"github.com/mac/xiaoai-plus/internal/music"
 )
 
 // ---- GET /api/player/now ----
@@ -112,4 +116,127 @@ func apiMusicHistoryClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+// ---- GET /api/music/search?q=关键词 ----
+// 白名单源并行搜索, 返回瘦身候选 (URL/直链不下发前端 — 队列播放走 /stream 动态取链)。
+// 前端选中后原样回传 POST /api/queue/add。
+func apiMusicSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		http.Error(w, "q required", 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	songs := music.Search(ctx, q)
+	// 相关度小抓手 (2026-11-29 真机观察: 纯歌名搜索会被 migu 翻唱刷屏):
+	//   "七里香 周杰伦" 取首词=歌名锚, 其余词=歌手锚;
+	//   得分: 歌名全等+歌手含 → 3; 歌名全等 → 2; 歌名含 → 1; 其余 0 (同分稳定序)
+	fields := strings.Fields(q)
+	qName := fields[0]
+	qArtist := strings.Join(fields[1:], "")
+	seen := map[string]bool{}
+	type cand struct {
+		s music.Song
+		k int
+	}
+	var all []cand
+	for _, s := range songs {
+		key := s.Name + "|" + s.Artist
+		if seen[key] {
+			continue // 跨源同名同曲去重
+		}
+		seen[key] = true
+		score := 0
+		switch {
+		case s.Name == qName && (qArtist == "" || strings.Contains(s.Artist, qArtist)):
+			score = 3
+		case s.Name == qName:
+			score = 2
+		case strings.Contains(s.Name, qName) || strings.Contains(s.Artist, q):
+			score = 1
+		}
+		all = append(all, cand{s, score})
+	}
+	// 稳定倒序: 按得分排序, 同分保持源返回次序 (sort.SliceStable)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].k > all[j].k })
+	out := make([]music.Song, 0, len(all))
+	for _, c := range all {
+		out = append(out, c.s)
+		if len(out) >= 16 {
+			break
+		}
+	}
+	writeJSON(w, map[string]any{"songs": out})
+}
+
+// ---- POST /api/queue/add ----
+// body: {"songs": [完整候选对象(瘦身字段), ...]} — 播放态追加队尾, 空闲态自动起播。
+func apiQueueAdd(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.QueueAppend == nil {
+			http.Error(w, "播放器不可用 (待绑定模式)", 503)
+			return
+		}
+		var body struct {
+			Songs []music.Song `json:"songs"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json: "+err.Error(), 400)
+			return
+		}
+		for i, s := range body.Songs { // 常量护栏: 瘦身候选必带 4 要素
+			if s.Name == "" || s.ID == "" || s.Source == "" {
+				http.Error(w, fmt.Sprintf("第 %d 首缺 id/name/source — 请重新搜索后添加", i+1), 400)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := deps.QueueAppend(ctx, body.Songs); err != nil {
+			http.Error(w, "入队失败: "+err.Error(), 502)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "added": len(body.Songs)})
+	}
+}
+
+// ---- POST /api/queue/clear ----
+// 清空播放列表 = Stop 语义: 掐播 + 清快照 (B案: 主动叫停不留恢复点)。
+func apiQueueClear(deps Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.QueueClear == nil {
+			http.Error(w, "播放器不可用 (待绑定模式)", 503)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := deps.QueueClear(ctx); err != nil {
+			http.Error(w, "清空失败(音箱侧): "+err.Error(), 502)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	}
+}
+
+// ---- POST /api/queue/loop ----
+// body: {"mode": "one|all|seq|random"} — 循环模式热切 (SetLoop 内部落快照)。
+func apiQueueLoop(deps Deps) http.HandlerFunc {
+	var legal = map[string]bool{"one": true, "all": true, "seq": true, "sin": true, "random": true}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.QueueLoop == nil {
+			http.Error(w, "播放器不可用 (待绑定模式)", 503)
+			return
+		}
+		var body struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !legal[body.Mode] {
+			http.Error(w, "mode ∈ one/all/seq/sin/random", 400)
+			return
+		}
+		deps.QueueLoop(body.Mode)
+		writeJSON(w, map[string]any{"ok": true, "mode": body.Mode})
+	}
 }

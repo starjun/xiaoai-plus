@@ -359,11 +359,24 @@
 
   <div class="card">
     <h2>播放列表
-      <span class="r seg" id="loop-seg">
-        <button data-l="one">单曲</button><button data-l="all" class="on">列表</button>
-        <button data-l="seq">顺序</button><button data-l="random">随机</button>
+      <span class="r row" style="gap:8px">
+        <span class="seg" id="loop-seg">
+          <button data-l="one" onclick="qLoop('one')">单曲</button><button data-l="all" onclick="qLoop('all')">列表</button>
+          <button data-l="seq" onclick="qLoop('seq')">顺序</button><button data-l="random" onclick="qLoop('random')">随机</button>
+        </span>
+        <button class="btn danger sm" onclick="qClear()">清空列表</button>
       </span></h2>
     <div id="qwrap"></div>
+  </div>
+
+  <div class="card">
+    <h2>搜索点歌 <span class="r hint">白名单源搜索 · 加入播放列表</span></h2>
+    <div class="row" style="margin-bottom:12px">
+      <input class="txt" id="mq" placeholder="歌名 / 歌手, 如: 七里香 周杰伦" style="flex:1"
+             onkeydown="if(event.key==='Enter')mSearch()">
+      <button class="btn" onclick="mSearch()">搜索</button>
+    </div>
+    <div id="mres"></div>
   </div>
 
   <div class="card">
@@ -531,6 +544,12 @@ function renderQueue(n) {
   wrap.innerHTML = '<table class="qtab"><thead><tr><th>#</th><th>歌名</th><th>歌手</th><th>源</th></tr></thead><tbody>' + rows + '</tbody></table>';
   document.querySelectorAll('#loop-seg button').forEach(b =>
     b.classList.toggle('on', b.dataset.l === n.loop));
+}
+
+async function qLoop(mode) {
+  try { await api('/api/queue/loop', {method:'POST', body: JSON.stringify({mode})});
+    toast('已切: ' + loopName(mode)); loadNow();
+  } catch (e) { toast('切换失败: ' + e.message, 3000); }
 }
 
 async function toggleService(name, el) {
@@ -724,6 +743,44 @@ async function histClear() {
     await api('/api/music/history/clear', {method:'POST'});
     mhistLoad(); toast('最近播放已清空 ✓');
   } catch (e) { toast('清空失败: ' + e.message, 3000); }
+}
+
+/* ---- M12.2: 播放列表清空 + 搜索点歌 ---- */
+async function qClear() {
+  if (!confirm('清空播放列表并停止当前播放？')) return;
+  try {
+    await api('/api/queue/clear', {method:'POST'});
+    loadNow(); toast('播放列表已清空 ✓');
+  } catch (e) { toast('清空失败: ' + e.message, 3000); }
+}
+
+const fmtDur = s => s > 0 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : '–';
+let MRES = [];
+async function mSearch() {
+  const q = $('mq').value.trim();
+  if (!q) { toast('先输入歌名或歌手'); return; }
+  $('mres').innerHTML = '<p class="hint">搜索中… (白名单两源并行)</p>';
+  try {
+    const d = await api('/api/music/search?q=' + encodeURIComponent(q));
+    MRES = d.songs || [];
+    if (!MRES.length) { $('mres').innerHTML = '<div class="empty"><div>未搜到「' + esc(q) + '」</div></div>'; return; }
+    $('mres').innerHTML = '<table class="qtab"><thead><tr><th>歌名</th><th>歌手</th><th>时长</th><th>源</th><th style="width:72px"></th></tr></thead><tbody>' +
+      MRES.map((s, i) =>
+        `<tr><td class="nm">${esc(s.name)}</td><td>${esc(s.artist)}</td>` +
+        `<td class="mono" style="color:var(--sub)">${fmtDur(s.duration)}</td>` +
+        `<td style="color:var(--sub)">${esc(s.source)}</td>` +
+        `<td><button class="btn sm" onclick="mAdd(${i})">＋ 加入</button></td></tr>`).join('') +
+      '</tbody></table>';
+  } catch (e) { $('mres').innerHTML = '<p class="hint">搜索失败: ' + esc(e.message) + '</p>'; }
+}
+
+async function mAdd(i) {
+  try {
+    await api('/api/queue/add', {method:'POST',
+      body: JSON.stringify({songs: [MRES[i]]})});
+    toast(MRES[i].name + ' 已加入播放列表 ✓');
+    loadNow();
+  } catch (e) { toast('加入失败: ' + e.message, 3000); }
 }
 
 function refreshLog(id, tag, n) {
