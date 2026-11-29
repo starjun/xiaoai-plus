@@ -26,3 +26,16 @@
 - **固化**（8f93051）：`micotoken.go` micoapi 续期;main.go `authSelfHeal` 双源（auth.json 优先/~/.mi.token 兜底）+ **启动自愈**（事故复盘第二层：坏 token 曾在启动 DeviceList 探活就被拦成待绑定模式，自愈根本没机会跑——启动探活改先自愈再判定）;poll.go `OnAuthError` 钩子 + 触发扩展（401 立即/连败 3 次也试，**实测注入坏 token 得 code=999 而非 401**，不能只认 ErrAuth）+ 10 分钟频控；auth/status 加 `alive` 探活字段（事故时面板假报"已绑定"——只查文件不查实效）。
 - **真机全绿**（20:12）：注入 INVALID token → 启动自愈 → 续期+热换成功 → 正常链启动轮询，盘上 token 自动写回健康新值（sXE JMj…）。从此 token 过期=服务自己救自己，用户无感。
 - 备忘：`~/.mi.token.bak-20261129`（事故前真值）；`/tmp/mi_token_real_st.txt`（实验暂存）。
+
+## M11: 账号保活工程四层纵深（2026-11-29 20:15–20:22, fbf34c4）
+
+- **需求**（用户）：支持配置用户名密码；登录后保活（1 周期接口请求 2 passToken 失效用账密重登 3 其他机制）；全部失败推钉钉。
+- **实现**：
+  - `internal/notify/dingtalk.go`(新)：群机器人 webhook+加签（三者 hmac-sha256→base64→urlencode），markdown 消息；errcode 检查。
+  - `internal/mina/passwordauth.go`(新)：serviceLoginAuth2 移植（初探 serviceLogin 拿 qs/_sign/callback → POST user+MD5(密码).upper → 全套新凭据）。风控策略：**沿用 QR 登录的 UA/deviceId 指纹**（miservice random-UA 是风控放大器，教训固化）；熔断=连败 2 次禁 24h。产物 state/auth.json（与 QR 同构）。
+  - `internal/admin/auth.go`：autoRefreshDaemon 升级为 **watchdog**（每小时探活一次）——L0 12h 滚动保活 → L1 heal→main authSelfHeal 双源 → L2 账密 → L3 钉钉（ERROR 30min 频控；L2 成功也推 WARNING 知会）。
+  - 配置 `config.Account{username,password,dingtalk_webhook,secret}`，密码 write-only 永不回显；新端点 `/api/account`（空密码=不改）、`/api/notify/test`。
+  - 面板「应急保活」卡：账密/钉钉配置+测试按钮+战况行（滚动续期距时/探活 ✓✗/L2 熔断态）。
+- **严重回归修复（真机 20:19 暴露）**：M10.1 启动自愈改造误删健康分支 `devices = list` 赋值 → **正常 token 启动反掉待绑定**（只有坏 token 走自愈重调才正常启动）。自愈路径通过/健康路径瘸——测试时只测了自愈路径就 ship（教训：改造 if-else 必须全路径验收）。
+- 真机验收：watchdog L0 滚动续期×2成功、目标设备+轮询正常链恢复、account 空密码语义、notify 可读 400、UI 6 锚点。
+- 待用户动作：面板填钉钉 webhook（+secret）→ 点「测试钉钉」；如需 L2 全链可选填账号密码。
