@@ -36,13 +36,17 @@ func (d Device) DID() string {
 
 // DeviceList: GET /admin/v2/device_list?master=0
 // M10: raw 落日志一行 (非敏感: 仅设备字段; 用于 did 字段名考据 —— M1 验收
-// 实锤响应 did 为空, 真名可能是 miDid 变体, 按日志再适配)
+// 实锤响应 did 为空, 真名是 miotDID 变体, 按日志再适配)
+// M10.1: raw 只在进程生命周期打第一次 (管理页 status 探活会频繁调, 刷屏禁)
+var deviceRawLogged bool
+
 func (c *Client) DeviceList(ctx context.Context) ([]Device, error) {
 	raw, err := c.do(ctx, apiBase+"/admin/v2/device_list?master=0", nil, c.deviceID)
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > 0 {
+	if !deviceRawLogged && len(raw) > 0 {
+		deviceRawLogged = true
 		log.Printf("[mina] device_list raw: %s", truncate(raw, 800))
 	}
 	var env struct {
@@ -51,6 +55,22 @@ func (c *Client) DeviceList(ctx context.Context) ([]Device, error) {
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fmt.Errorf("device_list decode: %w (raw=%s)", err, truncate(raw, 300))
+	}
+	return env.Data, nil
+}
+
+// DeviceListQuiet: 探活用 device_list (不打 raw 日志; status 探活每页刷新会调)
+func (c *Client) DeviceListQuiet(ctx context.Context) ([]Device, error) {
+	raw, err := c.do(ctx, apiBase+"/admin/v2/device_list?master=0", nil, c.deviceID)
+	if err != nil {
+		return nil, err
+	}
+	var env struct {
+		Code int      `json:"code"`
+		Data []Device `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, fmt.Errorf("device_list decode: %w", err)
 	}
 	return env.Data, nil
 }

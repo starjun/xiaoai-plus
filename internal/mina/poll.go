@@ -3,6 +3,7 @@ package mina
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -32,6 +33,11 @@ type Poller struct {
 	lastTS   int64
 	// OnQuery: 新话回调 (time>上次)。阻塞执行; 返回 error 仅记录。
 	OnQuery func(r Record) error
+	// OnAuthError: 401 ErrAuth 时的自愈钩子 (M10.1)。返回 nil=已续期+热换成功,
+	// 轮询立刻重试; 返回错误=自愈失败, 按常规退避 (且回调至多 10 分钟一防风暴)。
+	OnAuthError func(ctx context.Context) error
+
+	lastHeal int64 // 上次自愈尝试的 unix 秒 (频控)
 }
 
 func NewPoller(cl *Client, hardware, deviceID string) *Poller {
@@ -97,6 +103,20 @@ func (p *Poller) Run(ctx context.Context, interval time.Duration) error {
 			rs, err := p.PollOnce(ctx)
 			if err != nil {
 				consec++
+				// M10.1: 自愈尝试 —— 401 立即触发; 其他错误 (999 风控/网络分区)
+				// 连败 3 次后也试一把 (自愈=一次 serviceLogin 全程可逆, 广撒网零风险,
+				// 频控 10 分钟防风暴)。实测教训: 自然过期为 401, 肉注入坏 token 是 999。
+				if p.OnAuthError != nil && time.Now().Unix()-p.lastHeal > 600 &&
+					(errors.Is(err, ErrAuth) || consec >= 3) {
+					p.lastHeal = time.Now().Unix()
+					if healErr := p.OnAuthError(ctx); healErr == nil {
+						consec = 0
+						log.Print("[auth自愈] passToken 续期+热换成功, 轮询原地复活")
+						continue
+					} else {
+						log.Printf("[auth自愈] 续期失败 (回落退避, 面板可扫码): %v", healErr)
+					}
+				}
 				wait := time.Second << minn(consec, 5) // 1s→32s 封顶 (注释曾写30s, 实际32s)
 				if consec%5 == 1 || consec == 2 {      // 首错+每5次打一行, 不刷屏
 					log.Printf("轮询连续失败%d次: %v — 退避%v后重试(进程不死)", consec, err, wait)

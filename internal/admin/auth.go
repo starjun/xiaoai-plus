@@ -59,7 +59,8 @@ func mountAuth(mux *http.ServeMux, ax authCtx) {
 
 // ---- GET /api/auth/status ----
 type authStatusResp struct {
-	ProcessBound bool   `json:"process_bound"` // 进程持有效 token
+	ProcessBound bool   `json:"process_bound"` // 进程持有效 token (文件层)
+	Alive        *bool  `json:"alive,omitempty"` // 实探 device_list (M10.1; 401 事故后防"假绑定")
 	Source       string `json:"source"`        // token 来源文件 (路径明文, 无敏感值)
 	QR           mina.AuthStatus
 	Device       config.Device `json:"device"` // 当前目标音箱 cfg
@@ -70,6 +71,12 @@ func (ax authCtx) apiAuthStatus(w http.ResponseWriter, r *http.Request) {
 	if t := ax.cl.Token(); t != nil && t.ServiceToken != "" {
 		resp.ProcessBound = true
 		resp.Source = t.Source
+		// M10.1 探活: 一次真调 (6s 预算); 401 → alive=false ("token 已死")
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		_, err := ax.cl.DeviceListQuiet(ctx)
+		alive := err == nil
+		resp.Alive = &alive
+		cancel()
 	}
 	c := ax.st.Cfg()
 	resp.Device = c.Device

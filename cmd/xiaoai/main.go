@@ -68,13 +68,45 @@ func main() {
 
 	var devices []mina.Device
 	var dev *mina.Device
+	// authSelfHeal: 双源 passToken 静默续期 (M10.1)。
+	// auth.json(扫码产物)优先, ~/.mi.token(micoapi/micli 生态共享位)兜底;
+	// 任一成功即热换 client 凭据, 返回 nil。
+	authSelfHeal := func(ctx context.Context) error {
+		if af, err := passport.LoadAuth(); err == nil && af.PassToken != "" {
+			if err := passport.Refresh(ctx); err != nil {
+				log.Printf("[auth自愈] auth.json passToken 续期失败: %v", err)
+			} else if af2, e2 := passport.LoadAuth(); e2 == nil {
+				cl.SetToken(af2.ToToken())
+				return nil
+			}
+		}
+		if t, err := mina.RefreshMiToken(ctx, "~/.mi.token"); err == nil {
+			cl.SetToken(t)
+			return nil
+		} else {
+			log.Printf("[auth自愈] ~/.mi.token passToken 续期失败: %v", err)
+		}
+		return fmt.Errorf("双源续期均失败 (passToken 全失效, 需面板扫码)")
+	}
 	if tokErr == nil {
 		list, err := cl.DeviceList(ctx0)
+		_ = list // 首调仅探活; 成功路径用自愈后的重调结果
 		if err != nil {
-			log.Printf("device_list: %v — 判定凭据失效, 转待绑定模式 (管理页重新扫码)", err)
-			tokErr = err // 统一走待绑定
-		} else {
-			devices = list
+			// M10.1: 启动自愈 —— token 文件在而小米云拒识 (自然过期/坏值) 时,
+			// 先静默续期再重试; 自愈失败才冻成待绑定模式。
+			log.Printf("device_list: %v — 尝试启动自愈 (passToken 静默续期)...", err)
+			if healErr := authSelfHeal(ctx0); healErr == nil {
+				if l2, e2 := cl.DeviceList(ctx0); e2 == nil {
+					devices = l2
+					log.Print("[auth自愈] 开机续期+热换成功, 按正常链启动")
+				} else {
+					log.Printf("[auth自愈] 续期成功但 device_list 仍失败: %v — 转待绑定", e2)
+					tokErr = e2
+				}
+			} else {
+				log.Printf("[auth自愈] 失败: %v — 待绑定模式 (管理页扫码)", healErr)
+				tokErr = err
+			}
 		}
 	}
 	if dev == nil && devices != nil {
@@ -249,6 +281,8 @@ func main() {
 		return
 	}
 	poller := mina.NewPoller(cl, dev.Hardware, dev.DeviceID)
+	// M10.1: 运行期 401/连败自愈 —— 同一 authSelfHeal (poll.go 频控 10 分钟)
+	poller.OnAuthError = authSelfHeal
 	if *shadow {
 		poller.OnQuery = func(r mina.Record) error {
 			// M6 影子: 只留痕, 不执行 (新栈迫降期的判据源)

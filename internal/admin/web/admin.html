@@ -563,15 +563,20 @@ async function loadAuth() {
     const d = await api('/api/auth/status');
     const st = $('auth-state'), de = $('auth-desc');
     if (d.process_bound) {
-      st.textContent = '已绑定 ✓';
-      let desc = '凭据来源: ' + (d.source || '兼容位');
-      if (d.qr && d.qr.bound) {
-        desc += ` · 登录态剩 ${Math.max(0, d.qr.expire_days).toFixed(0)} 天 (到期前自动续)`;
+      if (d.alive === false) {
+        st.textContent = '已失效 ⚠'; st.style.color = '#e5534b';
+        de.textContent = 'token 已过期 (小米云拒识)。服务会自动静默续期; 若迟迟不恢复, 点下方扫码绑定';
+      } else {
+        st.textContent = '已绑定 ✓'; st.style.color = '';
+        let desc = '凭据来源: ' + (d.source || '兼容位');
+        if (d.qr && d.qr.bound) {
+          desc += ` · 登录态剩 ${Math.max(0, d.qr.expire_days).toFixed(0)} 天 (到期前自动续)`;
+        }
+        de.textContent = desc;
       }
-      de.textContent = desc;
       $('restart-hint').textContent = '当前主设备: ' + ((d.device && d.device.hardware) || '未配置');
     } else {
-      st.textContent = '未绑定';
+      st.textContent = '未绑定'; st.style.color = '';
       de.textContent = '扫码后即可列出设备并控制音箱 —— 全程本页完成, 无需命令行';
     }
   } catch (e) { $('auth-state').textContent = '查询失败'; }
