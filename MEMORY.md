@@ -17,3 +17,12 @@
 - **真机验收全绿**（21:52–21:55）：devices did="78036127"/current=true；lan/scan 224=miaisoundbox.lan 置顶高亮(小米 OUI 3C:BD:3E)；qr/start 真实出码(login_url+qr_png base64)；旧功能零回归（B案续唱粤语歌+轮询正常）。
 - **仓库卫生**：.gitignore 从空白改为显式封堵（config.json/state//*.bak/二进制）；踩坑：顶层遗留 `xiaoai` 二进制与 985B `MEMORY.md`(M11 笔记，非空文件,cat 命令缺失误判后已 rm --cached→restore 双向修复)；"MEMORY.md"项目根名与工作区撞名易混。
 - 服务现状：launchd PID 随 kickstart 已切新二进制，`:18092/admin` 即含新卡片。
+
+## M10.1: passToken 自愈链（2026-11-29 20:05–20:13, ab24d3a..8f93051）
+
+- **事故**：用户报"对话在线播放、AI 对话都没触发"→ 诊断 `~/.mi.token` serviceToken 自然过期（401 持续 34h+，776 次退避）。用户质问"配置过登录密码为什么不自己登录"。
+- **两条真相**：① 账密自动登录是死路——小米异地风控 70016（3 月实测），且密码明文落盘是隐患；② 但 passToken（长效凭据）一直在盘上没人用它续期——**设计盲区，用户直觉是对的**。
+- **手工救活验证通路**（20:05，未扫码）：serviceLogin(sid=micoapi) 携 passToken → location/nonce/ssecurity → clientSign=base64(sha1("nonce="+nonce+"&"+ssecurity)) → location&clientSign 收新 serviceToken → 写回 micoapi[1]。与 miservice `_securityTokenService` 同款。
+- **固化**（8f93051）：`micotoken.go` micoapi 续期;main.go `authSelfHeal` 双源（auth.json 优先/~/.mi.token 兜底）+ **启动自愈**（事故复盘第二层：坏 token 曾在启动 DeviceList 探活就被拦成待绑定模式，自愈根本没机会跑——启动探活改先自愈再判定）;poll.go `OnAuthError` 钩子 + 触发扩展（401 立即/连败 3 次也试，**实测注入坏 token 得 code=999 而非 401**，不能只认 ErrAuth）+ 10 分钟频控；auth/status 加 `alive` 探活字段（事故时面板假报"已绑定"——只查文件不查实效）。
+- **真机全绿**（20:12）：注入 INVALID token → 启动自愈 → 续期+热换成功 → 正常链启动轮询，盘上 token 自动写回健康新值（sXE JMj…）。从此 token 过期=服务自己救自己，用户无感。
+- 备忘：`~/.mi.token.bak-20261129`（事故前真值）；`/tmp/mi_token_real_st.txt`（实验暂存）。
