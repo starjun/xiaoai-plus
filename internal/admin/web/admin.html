@@ -174,7 +174,7 @@
     <p class="hint">凭据防线纵深: ① 12h 滚动续期 ② passToken 自愈 ③ <b>账密自动重登</b>（连续失败 2 次自动熔断 24h 防锁号）④ <b>钉钉报警</b>（前两层兜不住时手机收通知）。密码仅存本机 config.json (600 权限)，任何接口永不回显</p>
     <div class="grid2">
       <input id="acc-user" placeholder="小米账号（手机号/邮箱）">
-      <input id="acc-pass" type="password" placeholder="密码（留空＝不修改）">
+      <input id="acc-pass" type="password" placeholder="密码（清空保存＝删除）">
     </div>
     <div class="grid2" style="margin-top:8px">
       <input id="acc-dthook" placeholder="钉钉群机器人 webhook（含 access_token）">
@@ -595,14 +595,16 @@ async function loadAuth() {
       st.textContent = '未绑定'; st.style.color = '';
       de.textContent = '扫码后即可列出设备并控制音箱 —— 全程本页完成, 无需命令行';
     }
-    // M11: 账号配置回显提示 (只提示有无, 不回值)
+    // M11: 账号配置回填真值 (2026-11-29 用户拍板可回显; 保存时空值语义见 saveAccount)
     const acc = d.account || {};
-    if (acc.username_set) {
-      $('acc-user').value = ''; $('acc-user').placeholder = '账号已配置 ✓ (' + acc.username + ') 输入新值可改';
-    }
-    if (acc.password_set) $('acc-pass').placeholder = '密码已配置 ✓ (留空=不改)';
-    if (acc.dingtalk_set) {
-      $('acc-dthook').value = ''; $('acc-dthook').placeholder = '钉钉已配置 ✓ 输入新值可改';
+    $('acc-user').value = acc.username || '';
+    $('acc-pass').value = acc.password || '';
+    $('acc-dthook').value = acc.dingtalk_webhook || '';
+    $('acc-dtsec').value = acc.dingtalk_secret || '';
+    const accOK = (acc.username_set ? '账号✓ ' : '') + (acc.password_set ? '密码✓ ' : '') +
+                  (acc.dingtalk_set ? '钉钉✓' : '钉钉未配');
+    if (d.process_bound) {
+      $('restart-hint').textContent = (d.device && d.device.hardware ? '主设备: ' + d.device.hardware + ' · ' : '') + accOK;
     }
     // M11: watchdog 战况
     const ka = d.keepalive || {};
@@ -721,16 +723,15 @@ async function restartSvc() {
 async function saveAccount() {
   const body = {
     username: $('acc-user').value.trim(),
-    password: $('acc-pass').value,           // 空=不改 (后端语义)
+    password: $('acc-pass').value,           // 全量替换: 空=清除 (回显模式所见即所得)
     dingtalk_webhook: $('acc-dthook').value.trim(),
     dingtalk_secret: $('acc-dtsec').value,
   };
   if (!body.username && !body.password && !body.dingtalk_webhook && !body.dingtalk_secret
-      && !confirm('全部留空保存 = 清空 username/webhook/secret (密码将保留)。继续?')) return;
+      && !confirm('全部留空保存 = 清空全部应急配置。继续?')) return;
   try {
     await api('/api/account', { method: 'POST', body: JSON.stringify(body) });
     toast('应急配置已保存 ✓ (watchdog 下小时巡检生效)');
-    $('acc-pass').value = ''; $('acc-dtsec').value = ''; // 敏感框即清
     loadAuth();
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
 }

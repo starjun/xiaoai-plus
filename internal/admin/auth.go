@@ -72,12 +72,17 @@ type authStatusResp struct {
 	Keepalive    kaState       `json:"keepalive"` // M11 watchdog 战况
 }
 
+// accountSummary: 账号保活配置 (2026-11-29 用户拍板: 密码可回显 —— 自用局域网
+// 系统, 管理页所见即配置真身; 日志仍永不落密码)
 type accountSummary struct {
-	Username    string `json:"username"`      // 掩码
-	UsernameSet bool   `json:"username_set"`
-	PasswordSet bool   `json:"password_set"` // 有无 (不回显)
-	DingtalkSet bool   `json:"dingtalk_set"`
-	PwdLocked   bool   `json:"pwd_locked"` // L2 熔断态
+	Username       string `json:"username"`       // 原值
+	Password       string `json:"password"`      // 原值 (用户明示可回显)
+	DingtalkWebhook string `json:"dingtalk_webhook"`
+	DingtalkSecret string `json:"dingtalk_secret"`
+	UsernameSet    bool   `json:"username_set"`
+	PasswordSet    bool   `json:"password_set"`
+	DingtalkSet    bool   `json:"dingtalk_set"`
+	PwdLocked      bool   `json:"pwd_locked"` // L2 熔断态
 }
 
 type kaState struct {
@@ -102,11 +107,14 @@ func (ax authCtx) apiAuthStatus(w http.ResponseWriter, r *http.Request) {
 	resp.Device = c.Device
 	acct := c.Account
 	resp.Account = accountSummary{
-		Username:    maskUserID(acct.Username),
-		UsernameSet: acct.Username != "",
-		PasswordSet: acct.Password != "",
-		DingtalkSet: acct.DingtalkWebhook != "",
-		PwdLocked:   mina.PwdLocked(),
+		Username:        acct.Username,
+		Password:        acct.Password,
+		DingtalkWebhook: acct.DingtalkWebhook,
+		DingtalkSecret:  acct.DingtalkSecret,
+		UsernameSet:     acct.Username != "",
+		PasswordSet:     acct.Password != "",
+		DingtalkSet:     acct.DingtalkWebhook != "",
+		PwdLocked:       mina.PwdLocked(),
 	}
 	kaMu.Lock()
 	if !lastKeepalive.IsZero() {
@@ -391,8 +399,8 @@ func normMAC(s string) string {
 }
 
 // ---- POST /api/account: L2/L3 配置写入 ----
-// 语义: username/webhook/secret 全量替换 (空串=清空); password 空串=保持原值
-// (write-only: 永不回显; 响应只报配置有无, 不含任何值)
+// 语义 (2026-11-29 回显模式): 全量替换, 所见即所得 —— 空串即清空该字段
+// (status 回显真值后用户看得见表单, "空=保持"反而让密码清不掉)
 func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method", 405)
@@ -410,17 +418,15 @@ func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
 	}
 	c := ax.st.Cfg()
 	c.Account.Username = strings.TrimSpace(req.Username)
+	c.Account.Password = req.Password // 全量替换 (回显模式下空=清除)
 	c.Account.DingtalkWebhook = strings.TrimSpace(req.DingtalkWebhook)
 	c.Account.DingtalkSecret = strings.TrimSpace(req.DingtalkSecret)
-	if req.Password != "" {
-		c.Account.Password = req.Password
-	}
 	if err := saveAndSwap(ax.st, c); err != nil {
 		http.Error(w, err.Error(), errStatus(err))
 		return
 	}
-	log.Printf("admin: 账号配置已更新 (user=%s掩码 %s 密码=%s 钉钉=%s)",
-		maskUserID(c.Account.Username), map[bool]string{true: "✓", false: "未填"}[c.Account.Username != ""],
+	log.Printf("admin: 账号配置已更新 (user=%s 密码=%s钉钉=%s)",
+		maskUserID(c.Account.Username),
 		map[bool]string{true: "已设", false: "未设"}[c.Account.Password != ""],
 		map[bool]string{true: "已设", false: "未设"}[c.Account.DingtalkWebhook != ""])
 	writeJSON(w, map[string]any{"ok": true})
