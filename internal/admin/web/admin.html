@@ -430,7 +430,26 @@
   <div data-mtab="api" hidden>
 
   <div class="card">
-    <h2>汽水音乐 API
+    <h2>① 抖音扫码登录 <span class="r hint">sessionid 自动获取 · 无需抓包</span></h2>
+    <p class="hint" style="margin-bottom:10px">
+      三步拿登录态 (sessionid 配上后 PlayAuth 走账号态, 播放链才能直出):<br>
+      1️⃣ 点「生成登录二维码」 2️⃣ 手机打开<b>抖音 App</b> → 顶部「搜索」框右侧「≡」→ <b>扫一扫</b>
+      → 对准屏幕二维码 3️⃣ 手机上点「确认」→ 此页自动收尾入库。</p>
+    <div class="row">
+      <button class="btn" onclick="mQrStart()">生成登录二维码</button>
+      <span class="hint" id="mqr-status">二维码有效期约 2 分钟, 过期重生成即可</span>
+    </div>
+    <div id="mqr-box" hidden style="margin-top:14px; display:flex; gap:16px; align-items:flex-start">
+      <img id="mqr-img" alt="登录二维码" style="width:180px;height:180px;border:1px solid var(--line,#ddd);border-radius:8px;background:#fff;padding:6px">
+      <div class="hint" style="line-height:2">
+        <div id="mqr-copy"></div>
+        <div style="margin-top:6px">扫码后<b>不要关这页</b> — 轮询到「确认登录」才完成入库。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>② 凭证配置
       <span class="r seg" id="mapi-sw-seg">
         <button data-e="on" onclick="mApiToggle(true)">启用 soda 源</button><button data-e="off" onclick="mApiToggle(false)">停用</button>
       </span></h2>
@@ -474,10 +493,10 @@
   <div class="card">
     <h2>来源说明</h2>
     <p class="hint" style="line-height:1.9">
-      · 调型 1:1 平移 github.com/guohuiyuan…/qishui-api (MIT) 已验证请求格式 (Luna App/PC 双 UA)。<br>
-      · sessionid 获取: 汽水「我的-登录」走抖音 QR 流程后抓包 extracting; 与手机端并用有风控水位概率。<br>
-      · X-Helios / X-Medusa: 汽水 PC 客户端或浏览器版抓包所得的签名响应头, 有代际更新风险 (过期→需重抓)。<br>
-      · 三项全绿≠版权合规: 解密与下载仅限个人学习用途 (与 kuwo/migu 直链同水位)。</p>
+      · 扫码链路 1:1 平移 github.com/guowenye…/qishui-api 的字节 passport 流程 (get_qrcode → check_qrconnect; MIT)。<br>
+      · X-Helios / X-Medusa (可选): 汽水 PC 客户端或浏览器版抓包响应头, 是 PC 搜索的通行签名; 有代际更新风险。<br>
+      · 只把 sessionid 配上时: 匿名搜索仍可能空 body, 但 PlayAuth (播放直链+spade 密钥) 走登录态 — 点「连通实测」看 ③ 是否转绿。<br>
+      · sessionid 与手机汽水 App 并用有风控水位概率; 解密与下载仅限个人学习用途 (与 kuwo/migu 直链同水位)。</p>
   </div>
 
   </div>
@@ -850,7 +869,40 @@ async function histClear() {
 }
 
 /* ================= Music API (M13): 汽水上游凭证配置 + 连通实测 ================= */
-let mapiEnabled = false;
+let mapiEnabled = false, mQrTimer = null, mQrToken = null;
+function mQrStop() { if (mQrTimer) { clearInterval(mQrTimer); mQrTimer = null; } }
+async function mQrStart() {
+  mQrStop();
+  $('mqr-status').textContent = '出码中…';
+  try {
+    const r = await api('/api/musicapi/qr/start', {method:'POST'});
+    mQrToken = r.token;
+    $('mqr-img').src = r.qrcode;
+    $('mqr-copy').textContent = r.copywriting || '使用汽水音乐 App 扫码';
+    $('mqr-box').hidden = false;
+    $('mqr-status').textContent = '已出码 — 手机汽水 App「≡ → 扫一扫」';
+    mQrTimer = setInterval(mQrPoll, 1500);
+  } catch (e) {
+    $('mqr-status').textContent = '出码失败: ' + e.message;
+    toast('出码失败: ' + e.message, 3000);
+  }
+}
+async function mQrPoll() {
+  try {
+    const r = await api('/api/musicapi/qr/poll?token=' + encodeURIComponent(mQrToken));
+    if (r.saved) { // sessionid 已确认并自动入库
+      mQrStop();
+      $('mqr-status').textContent = '✅ 登录成功 — sessionid 已自动保存, 可直接跑实测';
+      toast('扫码登录成功, sessionid 已入库 ✓');
+      mApiLoad(); // 表单回显真值
+      return;
+    }
+    if (r.status === '1') $('mqr-status').textContent = '⏳ 已扫码 — 请在手机上点「确认登录」';
+  } catch (e) { // 会话过期/上游抖动: 停轮询提示重来
+    mQrStop();
+    $('mqr-status').textContent = '⏹ ' + e.message;
+  }
+}
 function mApiSyncForm(d) { // 真值回填表单 (M11.1 回显拍板同制)
   mapiEnabled = d.enabled;
   $('mq-sessionid').value = d.sessionid || '';

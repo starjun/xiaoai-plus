@@ -106,3 +106,57 @@ func apiMusicAPITest(st *State) http.HandlerFunc {
 		writeJSON(w, map[string]any{"items": items})
 	}
 }
+
+// ---- POST /api/musicapi/qr/start: 拉汽水登录二维码 (M13.1) ----
+// 返回 {token, qrcode(图片URL), copywriting(官方"用抖音扫码"文案), expire_time}。
+// 服务端暂存 QR 会话 cookie, 前端轮询只持 token —— cookie 不出服务端。
+func apiMusicAPIQRStart() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", 405)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		res, err := music.QishuiQRStart(ctx)
+		if err != nil {
+			http.Error(w, "出码失败: "+err.Error(), 502)
+			return
+		}
+		writeJSON(w, res)
+	}
+}
+
+// ---- GET /api/musicapi/qr/poll?token=xxx: 扫码状态轮询 (M13.1) ----
+// status: 1=已扫待手机确认 2=成功; 成功瞬间自动把 sessionid 写入 music_api 配置
+// (回显真值, 与手填同制), 前端拿到 saved=true 后刷新表单即见。
+func apiMusicAPIQRPoll(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimSpace(r.URL.Query().Get("token"))
+		if token == "" {
+			http.Error(w, "token required", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		res, err := music.QishuiQRPoll(ctx, token)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		saved := false
+		if res.SessionID != "" {
+			c := st.Cfg()
+			c.MusicAPI.SessionID = res.SessionID
+			if err := saveAndSwap(st, c); err == nil {
+				saved = true
+			}
+			res.SessionID = "" // 不回显 (表单刷新从 GET /api/musicapi 拿真值)
+		}
+		writeJSON(w, map[string]any{
+			"status":      res.Status,
+			"scan_app_id": res.ScanAppID,
+			"saved":       saved,
+		})
+	}
+}
