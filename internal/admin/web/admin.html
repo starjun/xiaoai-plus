@@ -430,11 +430,13 @@
   <div data-mtab="api" hidden>
 
   <div class="card">
-    <h2>① 抖音扫码登录 <span class="r hint">sessionid 自动获取 · 无需抓包</span></h2>
+    <h2>① 抖音扫码登录 <span class="r hint">2026-11-29 起字节确认页 404 · 通道受限</span></h2>
     <p class="hint" style="margin-bottom:10px">
-      三步拿登录态 (sessionid 配上后 PlayAuth 走账号态, 播放链才能直出):<br>
+      正常流程 (sessionid 配上后 PlayAuth 走账号态, 播放链才能直出):<br>
       1️⃣ 点「生成登录二维码」 2️⃣ 手机打开<b>抖音 App</b> → 顶部「搜索」框右侧「≡」→ <b>扫一扫</b>
-      → 对准屏幕二维码 3️⃣ 手机上点「确认」→ 此页自动收尾入库。</p>
+      → 对准屏幕二维码 3️⃣ 手机上点「确认」→ 此页自动收尾入库。<br>
+      ⚠️ <b>2026-11-29 实测</b>: 出码正常, 但字节扫码确认落地页已下线 (HTTP 404), 手机打开即失败 —
+      点「生成登录二维码」会自动探测, 探到 404 会提示改走手动路径: <b>PC 客户端 / 手机抓包拿 sessionid</b> 后粘到下方输入框。</p>
     <div class="row">
       <button class="btn" onclick="mQrStart()">生成登录二维码</button>
       <span class="hint" id="mqr-status">二维码有效期约 2 分钟, 过期重生成即可</span>
@@ -496,6 +498,7 @@
       · 扫码链路 1:1 平移 github.com/guowenye…/qishui-api 的字节 passport 流程 (get_qrcode → check_qrconnect; MIT)。<br>
       · X-Helios / X-Medusa (可选): 汽水 PC 客户端或浏览器版抓包响应头, 是 PC 搜索的通行签名; 有代际更新风险。<br>
       · 只把 sessionid 配上时: 匿名搜索仍可能空 body, 但 PlayAuth (播放直链+spade 密钥) 走登录态 — 点「连通实测」看 ③ 是否转绿。<br>
+      · 2026-11-29 匿名探针实测: discover / feed/radio/tracks 匿名可达, media-player 匿名报 1000062「应用版本有风险」— 播放鉴权需真 App 指纹 + 登录态, sessionid 是必要非充分条件。<br>
       · sessionid 与手机汽水 App 并用有风控水位概率; 解密与下载仅限个人学习用途 (与 kuwo/migu 直链同水位)。</p>
   </div>
 
@@ -876,6 +879,14 @@ async function mQrStart() {
   $('mqr-status').textContent = '出码中…';
   try {
     const r = await api('/api/musicapi/qr/start', {method:'POST'});
+    if (r.landing_down) { // 2026-11-29: 字节扫码确认落地页 404 — 出了码也打不开, 直接降级提示
+      mQrToken = null;
+      $('mqr-box').hidden = true;
+      $('mqr-copy').textContent = '';
+      $('mqr-status').innerHTML = '⛔ 字节确认落地页已下线 (404) — 手机扫码打不开。<br>请改走手动: 汽水 PC 客户端 (Windows) 或手机抓包拿 sessionid, 粘到下方「sessionid」输入框保存。';
+      toast('扫码通道暂不可用: 落地页 404, 请手动填 sessionid', 4200);
+      return;
+    }
     mQrToken = r.token;
     $('mqr-img').src = r.qrcode;
     $('mqr-copy').textContent = r.copywriting || '使用汽水音乐 App 扫码';

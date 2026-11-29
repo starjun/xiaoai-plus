@@ -97,6 +97,9 @@ type QRStartResult struct {
 	ExpireTime  int64  `json:"expire_time"`
 	WebName     string `json:"web_name"`
 	CopyWriting string `json:"copywriting"` // 官方引导文案 (含"抖音"字样)
+	// 2026-11-29 实测: 字节扫码确认落地页 (bff-pc.qishui.com/ucenter_web/app/sdk-next)
+	// 已 404, 手机扫码打不开 → 前端据此提示降级 (手动 sessionid)。
+	LandingDown bool `json:"landing_down,omitempty"`
 }
 
 // QishuiQRStart: 调 get_qrcode 拉登录二维码。
@@ -173,6 +176,19 @@ func QishuiQRStart(ctx context.Context) (*QRStartResult, error) {
 	}
 	if out.Token == "" || out.QRCode == "" {
 		return nil, fmt.Errorf("get_qrcode 缺 token/qrcode (body 结构异常)")
+	}
+	// 2026-11-29 前置探测: 手机扫码打开的确认落地页若 404, 出码也没用 — 标记让前端降级提示。
+	if out.QRIndexURL != "" {
+		preq, perr := http.NewRequestWithContext(ctx, http.MethodGet, out.QRIndexURL, nil)
+		if perr == nil {
+			preq.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36")
+			if pres, pderr := (&http.Client{Timeout: 4 * time.Second}).Do(preq); pderr == nil {
+				_ = pres.Body.Close()
+				if pres.StatusCode == http.StatusNotFound {
+					out.LandingDown = true
+				}
+			}
+		}
 	}
 	qrRemember(out.Token, cookieHeaderFromSetCookies(resp.Header))
 	return out, nil
