@@ -1,0 +1,74 @@
+# M12: push 自动构建三平台制品
+# - push master: 构建 5 制品 (darwin amd64/arm64, linux amd64/arm64, windows amd64)
+#   → Actions 页面 Artifacts 可下载 (登录可见, 私库)
+# - push tag v*: 同上 + 自动创建 GitHub Release 挂全部制品
+# 约束记忆: gomusic 本地 replace ⇒ go mod vendor 已固化依赖, CI 离线可编。
+name: build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+
+permissions:
+  contents: write # tag 时创建 Release 用
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: darwin,  goarch: amd64 }
+          - { goos: darwin,  goarch: arm64 }
+          - { goos: linux,   goarch: amd64 }
+          - { goos: linux,   goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          NAME="xiaoai-plus_${GOOS}_${GOARCH}"
+          ext=""
+          [ "$GOOS" = "windows" ] && ext=".exe"
+          mkdir -p "dist/$NAME/assets"
+          go build -trimpath -ldflags "-s -w" -o "dist/$NAME/xiaoai-plus$ext" ./cmd/xiaoai
+          # 运行时依赖: assets/silence.mp3 (StreamConfig 相对路径) + 开机配置模板
+          cp assets/silence.mp3 "dist/$NAME/assets/"
+          cp config.example.json README.md MEMORY.md "dist/$NAME/"
+          if [ "$GOOS" = "windows" ]; then
+            (cd dist && zip -rq "$NAME.zip" "$NAME")
+          else
+            (cd dist && tar -czf "$NAME.tar.gz" "$NAME")
+          fi
+          sha256sum "dist/$NAME".* > "dist/$NAME.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiaoai-plus_${{ matrix.goos }}_${{ matrix.goarch }}
+          path: dist/xiaoai-plus_${{ matrix.goos }}_${{ matrix.goarch }}.*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

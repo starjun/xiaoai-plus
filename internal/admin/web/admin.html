@@ -380,7 +380,8 @@
   </div>
 
   <div class="card">
-    <h2>最近播放</h2>
+    <h2>最近播放
+      <span class="r"><button class="btn ghost sm" onclick="histClear()">清空记录</button></span></h2>
     <div class="tl" id="mhist"><p class="hint">加载中…</p></div>
   </div>
 
@@ -715,6 +716,14 @@ async function mhistLoad() {
       `<div class="it"><div class="song">${esc(h.song)} <span class="pill" style="font-size:11px">${esc(h.source)}</span></div>
         <div class="tm">${esc(h.at)} · ${Math.floor(h.sec/60)}:${String(h.sec%60).padStart(2,'0')}</div></div>`).join('');
   } catch (e) { $('mhist').innerHTML = '<p class="hint">读取失败</p>'; }
+}
+
+async function histClear() {
+  if (!confirm('清空最近播放记录？\n只清时间线展示, 日志文件本体保留 (日志页仍可查)。')) return;
+  try {
+    await api('/api/music/history/clear', {method:'POST'});
+    mhistLoad(); toast('最近播放已清空 ✓');
+  } catch (e) { toast('清空失败: ' + e.message, 3000); }
 }
 
 function refreshLog(id, tag, n) {

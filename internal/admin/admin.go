@@ -67,6 +67,7 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/logs", apiLogs(deps))
 	mux.HandleFunc("/api/player/now", apiPlayerNow(deps))
 	mux.HandleFunc("/api/music/history", apiMusicHistory(deps))
+	mux.HandleFunc("/api/music/history/clear", apiMusicHistoryClear)
 	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl, heal: deps.Heal})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
 }

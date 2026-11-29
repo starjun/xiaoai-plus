@@ -1,0 +1,36 @@
+# github.com/guohuiyuan/go-music-api v0.0.0 => ../gomusic/src
+## explicit; go 1.22
+github.com/guohuiyuan/go-music-api/service
+# github.com/guohuiyuan/music-lib v1.1.2 => ../gomusic/music-lib
+## explicit; go 1.22
+github.com/guohuiyuan/music-lib/apple
+github.com/guohuiyuan/music-lib/bilibili
+github.com/guohuiyuan/music-lib/fivesing
+github.com/guohuiyuan/music-lib/jamendo
+github.com/guohuiyuan/music-lib/joox
+github.com/guohuiyuan/music-lib/kugou
+github.com/guohuiyuan/music-lib/kuwo
+github.com/guohuiyuan/music-lib/lyrics
+github.com/guohuiyuan/music-lib/migu
+github.com/guohuiyuan/music-lib/model
+github.com/guohuiyuan/music-lib/netease
+github.com/guohuiyuan/music-lib/provider
+github.com/guohuiyuan/music-lib/qianqian
+github.com/guohuiyuan/music-lib/qq
+github.com/guohuiyuan/music-lib/soda
+github.com/guohuiyuan/music-lib/spotify
+github.com/guohuiyuan/music-lib/utils
+# github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+## explicit; go 1.13
+github.com/skip2/go-qrcode
+github.com/skip2/go-qrcode/bitset
+github.com/skip2/go-qrcode/reedsolomon
+# golang.org/x/text v0.21.0
+## explicit; go 1.18
+golang.org/x/text/encoding
+golang.org/x/text/encoding/internal
+golang.org/x/text/encoding/internal/identifier
+golang.org/x/text/encoding/simplifiedchinese
+golang.org/x/text/transform
+# github.com/guohuiyuan/go-music-api => ../gomusic/src
+# github.com/guohuiyuan/music-lib => ../gomusic/music-lib
