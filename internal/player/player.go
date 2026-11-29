@@ -476,32 +476,10 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 	return p.PlayList(ctx, []music.Song{picked}, "top1:"+kw)
 }
 
-// qualityGate: 数据卫生清洗 (不排名, 只剔明确垃圾: ≤30s 试听碎片、dur0 黑户、翻唱标签)
-// 2026-11-28 用户拍板评分器退役后, 这是唯一过滤层; AI 选歌 prompt 里也同步要求避开。
+// qualityGate: 数据卫生清洗 —— 2026-11-29 M12.2 提升到 music 包公共层
+// (语音主链与 admin 后台搜索共用, 候选质量口径一致); 此处仅留薄名, 避免 4 处调用点大改。
 func qualityGate(songs []music.Song) []music.Song {
-	var out []music.Song
-	for _, s := range songs {
-		if s.Duration <= 30 { // dur0 黑户(403 假播帮凶) 与 ≤30s 试听碎片全剔
-			continue
-		}
-		title := strings.ToLower(s.Name)
-		album := strings.ToLower(s.Album)
-		if containsAny(title, "女声版", "dj版", "翻唱", "cover", "试听") ||
-			containsAny(album, "翻唱", "致敬", "重新寻找") {
-			continue
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-	return false
+	return music.QualityGate(songs)
 }
 
 // parsePickIndex: LLM 回复 → 候选序号 (0-based)。捡不到 → -1

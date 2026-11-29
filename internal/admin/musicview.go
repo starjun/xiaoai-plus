@@ -130,9 +130,15 @@ func apiMusicSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	songs := music.Search(ctx, q)
-	// 相关度小抓手 (2026-11-29 真机观察: 纯歌名搜索会被 migu 翻唱刷屏):
-	//   "七里香 周杰伦" 取首词=歌名锚, 其余词=歌手锚;
-	//   得分: 歌名全等+歌手含 → 3; 歌名全等 → 2; 歌名含 → 1; 其余 0 (同分稳定序)
+	// 2026-11-29 统一口径: 与语音主链共用 music.QualityGate 卫生清洗
+	// (试听碎片/dur0 黑户/翻唱标签出候选), 后台所见 = 音箱所播。
+	clean := music.QualityGate(songs)
+	if len(clean) == 0 {
+		clean = songs // 清洗全灭 → 退回原始列表, 搜索结果不为空
+	}
+	// 呈现排序: 歌名全等+歌手锚 > 歌名全等 > 含词 > 其余 (稳定序)。
+	// 注意: 这是"人看屏幕挑歌"的展示序 — 语音链的 AI 选歌与此互补,
+	// 场景不同故不调 AI Pick (后台本就是人脑在挑)。
 	fields := strings.Fields(q)
 	qName := fields[0]
 	qArtist := strings.Join(fields[1:], "")
@@ -142,7 +148,7 @@ func apiMusicSearch(w http.ResponseWriter, r *http.Request) {
 		k int
 	}
 	var all []cand
-	for _, s := range songs {
+	for _, s := range clean {
 		key := s.Name + "|" + s.Artist
 		if seen[key] {
 			continue // 跨源同名同曲去重
