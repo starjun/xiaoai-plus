@@ -52,6 +52,8 @@ type Deps struct {
 	MinaCl   *mina.Client   // token 热换目标 + 云端设备列表
 	// M11 (2026-11-29): watchdog L1 自愈钩子 (main authSelfHeal 双源续期)
 	Heal func(ctx context.Context) error
+	// M12 (2026-11-29): 后台改版 — 播放态只读导出 (main 注 pl.Snapshot 闭包; nil=播放器不可用)
+	Now func() any
 }
 
 // Mount: 把管理后台路由挂到既有 mux (单进程单端口)
@@ -63,6 +65,8 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/services", apiServices(st))
 	mux.HandleFunc("/api/scenarios", apiScenarios(st))
 	mux.HandleFunc("/api/logs", apiLogs(deps))
+	mux.HandleFunc("/api/player/now", apiPlayerNow(deps))
+	mux.HandleFunc("/api/music/history", apiMusicHistory(deps))
 	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl, heal: deps.Heal})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
 }
@@ -202,7 +206,8 @@ func apiScenarios(st *State) http.HandlerFunc {
 	}
 }
 
-// ---- GET /api/logs?n=200: tail 日志 ----
+// ---- GET /api/logs?n=200&tag=all|music|ai|sys: tail 日志 ----
+// M12: tag 过滤 — music=播放链(/queue/开播/拉流/口令), ai=[AI] 触发链, sys=其余系统行
 func apiLogs(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.LogFile == "" {
@@ -219,11 +224,38 @@ func apiLogs(deps Deps) http.HandlerFunc {
 			return
 		}
 		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		if tag := r.URL.Query().Get("tag"); tag != "" && tag != "all" {
+			keep := make([]string, 0, n)
+			for _, l := range lines {
+				if matchLogTag(l, tag) {
+					keep = append(keep, l)
+				}
+			}
+			lines = keep
+		}
 		if len(lines) > n {
 			lines = lines[len(lines)-n:]
 		}
 		writeJSON(w, map[string]any{"lines": lines})
 	}
+}
+
+// matchLogTag: 一行日志与业务 tag 的判定 (子串宽松匹配, 日志措辞演进时好维护)
+func matchLogTag(line, tag string) bool {
+	switch tag {
+	case "music":
+		for _, kw := range []string{"开播", "»» stream", "队列", "口令命中", "口令未匹配", "B案 恢复", "[restore]", "[next]", "[prev]", "[选歌]", "叫停"} {
+			if strings.Contains(line, kw) {
+				return true
+			}
+		}
+		return false
+	case "ai":
+		return strings.Contains(line, "[AI]")
+	case "sys":
+		return !matchLogTag(line, "music") && !matchLogTag(line, "ai")
+	}
+	return true
 }
 
 // saveAndSwap: 落盘(600) + 热换 State (引擎/provider 即刻按新配置重建)

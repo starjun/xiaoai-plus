@@ -153,6 +153,7 @@ func main() {
 			Passport: passport,
 			MinaCl:   cl,
 			Heal:      authSelfHeal, // M11: watchdog L1 双源续期钩子
+			Now:       func() any { return pl.Snapshot() }, // M12: 播放态只读导出
 		})
 		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
 		// M10: 待绑定模式不挂 v1 (dev nil 会炸播放链; 扫码+重启后自动恢复)

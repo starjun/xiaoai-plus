@@ -7,773 +7,779 @@
 <title>xiaoai-plus 控制台</title>
 <style>
   :root {
-    --bg: #f5f6f8; --card: #fff; --ink: #1c1e21; --sub: #8a8f99;
-    --brand: #ff6900; --brand-weak: #fff1e6; --ok: #34c759; --err: #ff3b30;
-    --line: #e8eaed; --radius: 14px;
+    --bg: #f7f7f8; --card: #fff; --ink: #18181b; --sub: #71717a;
+    --accent: #ff6900; --accent-weak: #fff3ea;
+    --ok: #16a34a; --err: #dc2626; --line: #e4e4e7; --line-2: #f0f0f2;
+    --radius: 12px; --mono: ui-monospace, "SF Mono", Menlo, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-         background: var(--bg); color: var(--ink); padding-bottom: 60px; }
-  main { max-width: 680px; margin: 0 auto; padding: 14px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font: 14px/1.65 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink);
+    display: grid; grid-template-columns: 216px 1fr; min-height: 100vh;
+  }
+  ::selection { background: #ffd9bd; }
 
-  header { position: sticky; top: 0; z-index: 10; background: rgba(245,246,248,.92);
-           backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-  header .in { max-width: 680px; margin: 0 auto; padding: 12px 14px;
-               display: flex; align-items: center; gap: 8px; }
-  header h1 { font-size: 17px; flex: 1; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
-  .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-  .dot.off { background: #ffb020; }
-  #hdr-state { font-size: 12px; color: var(--sub); }
+  /* ---------- 侧栏 ---------- */
+  aside { position: sticky; top: 0; height: 100vh; padding: 20px 14px;
+          display: flex; flex-direction: column; gap: 26px;
+          border-right: 1px solid var(--line); background: var(--bg); }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px; }
+  .brand .mark { width: 30px; height: 30px; border-radius: 9px;
+    background: var(--accent); color: #fff; display: flex; align-items: center;
+    justify-content: center; font-size: 15px; font-weight: 800; flex: none; }
+  .brand b { font-size: 15px; letter-spacing: -0.2px; }
+  .brand span { display: block; font-size: 11px; color: var(--sub); font-weight: 400; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  nav a { display: flex; align-items: center; gap: 11px; padding: 9px 10px;
+    border-radius: 9px; color: var(--sub); text-decoration: none;
+    font-size: 14px; font-weight: 500; transition: background .15s, color .15s; }
+  nav a svg { width: 18px; height: 18px; flex: none; }
+  nav a.on { background: #fff; color: var(--ink);
+    box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.04); }
+  nav a.on svg { color: var(--accent); }
+  .side-foot { margin-top: auto; padding: 0 10px; font-size: 12px; color: var(--sub);
+    line-height: 1.9; }
+  .side-foot .dot { margin-right: 6px; }
+  .side-foot button { font: inherit; color: var(--accent); background: none;
+    border: none; cursor: pointer; padding: 0; }
 
-  section.card { background: var(--card); border-radius: var(--radius);
-                 padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
-  h2 { font-size: 13px; color: var(--sub); font-weight: 600;
-       text-transform: uppercase; letter-spacing: .5px; margin-bottom: 12px; }
+  /* ---------- 主区 ---------- */
+  main { padding: 28px 32px 80px; }
+  .wrap { max-width: 780px; }
+  .pagehead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 22px; }
+  .pagehead h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  .pagehead p { color: var(--sub); font-size: 13px; }
+  section.card { background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font-size: 12px; font-weight: 600; color: var(--sub);
+    text-transform: uppercase; letter-spacing: .8px; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between; }
+  .card h2 .r { text-transform: none; letter-spacing: 0; font-size: 12px; }
 
-  /* 开关卡 */
-  .svc { display: flex; align-items: center; gap: 12px; padding: 12px 0;
-         border-bottom: 1px solid var(--line); }
-  .svc:last-child { border-bottom: 0; }
-  .svc .ic { font-size: 26px; width: 44px; height: 44px; border-radius: 12px;
-             display: flex; align-items: center; justify-content: center;
-             background: var(--brand-weak); }
-  .svc .meta { flex: 1; }
-  .svc .name { font-weight: 600; }
-  .svc .desc { font-size: 12px; color: var(--sub); }
-  .switch { position: relative; width: 52px; height: 32px; flex: none; cursor: pointer; }
+  .hint { color: var(--sub); font-size: 12.5px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row + .row { margin-top: 10px; }
+  label.fl { display: block; font-size: 12px; color: var(--sub); margin-bottom: 5px; }
+  input.txt, select.sel, textarea.txt {
+    font: inherit; border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 11px; background: #fff; min-width: 0; width: 100%;
+    transition: border-color .15s; }
+  input.txt:focus, select.sel:focus, textarea.txt:focus {
+    outline: none; border-color: var(--accent); }
+  textarea.txt { resize: vertical; font-size: 13px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; border: 0;
+    background: var(--accent); color: #fff; border-radius: 9px;
+    padding: 8px 15px; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:hover { filter: brightness(1.05); }
+  .btn.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn.ghost:hover { border-color: #c9c9ce; }
+  .btn.sm { padding: 5px 11px; font-size: 12.5px; border-radius: 8px; }
+  .btn.danger { background: #fff; color: var(--err); border: 1px solid var(--line); }
+  .btn.danger:hover { border-color: var(--err); background: #fef2f2; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+    padding: 3px 10px; border-radius: 99px; background: var(--line-2); color: var(--sub); }
+  .pill.ok { color: var(--ok); background: #f0fdf4; }
+  .pill.warn { color: #b45309; background: #fffbeb; }
+  .pill.err { color: var(--err); background: #fef2f2; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--sub); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
+  .dot.off { background: #f59e0b; }
+
+  .switch { position: relative; width: 44px; height: 26px; flex: none; cursor: pointer; }
   .switch input { display: none; }
-  .switch i { position: absolute; inset: 0; border-radius: 32px; background: #ddd;
-              transition: .2s; }
-  .switch i::after { content: ""; position: absolute; top: 2px; left: 2px;
-              width: 28px; height: 28px; border-radius: 50%; background: #fff;
-              transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-  .switch input:checked + i { background: var(--ok); }
-  .switch input:checked + i::after { left: 22px; }
+  .switch i { position: absolute; inset: 0; border-radius: 26px; background: #d4d4d8; transition: .2s; }
+  .switch i::after { content: ""; position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    transition: .2s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .switch input:checked + i { background: var(--accent); }
+  .switch input:checked + i::after { left: 21px; }
 
-  /* 场景 chips */
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-  .chip { border: 1px solid var(--line); background: #fff; border-radius: 20px;
-          padding: 5px 12px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
-  .chip.active { border-color: var(--brand); color: var(--brand);
-                 background: var(--brand-weak); font-weight: 600; }
-  .chip .x { color: var(--sub); font-size: 12px; padding: 0 2px; cursor: pointer; }
-  .chip.add { border-style: dashed; color: var(--sub); }
+  /* 概览 hero 播放卡 */
+  .hero { display: flex; align-items: center; gap: 16px; }
+  .hero .cover { width: 72px; height: 72px; border-radius: 14px; flex: none;
+    background: linear-gradient(135deg, #ff8a3d, var(--accent));
+    display: flex; align-items: center; justify-content: center; }
+  .hero .cover svg { width: 30px; height: 30px; color: #fff; }
+  .hero .meta { flex: 1; min-width: 0; }
+  .hero .name { font-size: 19px; font-weight: 700; letter-spacing: -0.3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .name.empty { color: #c9c9ce; font-weight: 500; }
+  .hero .artist { color: var(--sub); font-size: 13px; margin-top: 2px; }
+  .eq { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 16px;
+    margin-left: 10px; }
+  .eq i { width: 3px; background: var(--accent); border-radius: 2px;
+    animation: eq 1s ease-in-out infinite; }
+  .eq i:nth-child(1) { height: 8px; animation-delay: 0s; }
+  .eq i:nth-child(2) { height: 15px; animation-delay: .25s; }
+  .eq i:nth-child(3) { height: 11px; animation-delay: .45s; }
+  @keyframes eq { 50% { transform: scaleY(.3); } }
+  .hero .pill { margin-left: 0; }
 
-  /* 统计条 */
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .stat { background: var(--card); border-radius: 12px; padding: 10px 6px; text-align: center; }
-  .stat b { display: block; font-size: 20px; color: var(--brand); }
-  .stat span { font-size: 11px; color: var(--sub); }
+  /* 统计卡 */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px 16px; }
+  .stat b { display: block; font-size: 24px; font-weight: 700;
+    letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--sub); }
 
-  /* 口令行 */
-  .wrow { display: grid; grid-template-columns: 1fr 118px 26px 26px 26px; gap: 6px;
-          margin-bottom: 8px; }
-  .wrow input, .wrow select, input.txt, select.sel, textarea.txt {
-    font: inherit; border: 1px solid var(--line); border-radius: 10px;
-    padding: 8px 10px; background: #fff; min-width: 0; }
-  .wrow .opbtn, .iconbtn { border: 0; background: #f0f1f3; border-radius: 8px;
-    height: 38px; font-size: 15px; cursor: pointer; color: var(--ink); }
-  .iconbtn.danger { color: var(--err); }
-  .btn { display: inline-block; border: 0; background: var(--brand); color: #fff;
-         border-radius: 12px; padding: 11px 18px; font: inherit; font-weight: 600;
-         cursor: pointer; }
-  .btn.secondary { background: #eef0f2; color: var(--ink); }
-  .btn.block { display: block; width: 100%; }
-  .btn[disabled] { opacity: .5; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 7px 14px;
+    font-size: 13.5px; align-items: center; }
+  .kv .k { color: var(--sub); }
+  .kv .v { font-weight: 500; word-break: break-all; }
+  .v .mono, .mono { font-family: var(--mono); font-size: 12.5px; }
 
-  /* AI 触发词 tag */
-  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .tag { background: var(--brand-weak); color: var(--brand); border-radius: 8px;
-         padding: 4px 10px; font-size: 14px; display: flex; gap: 6px; align-items: center; }
-  .tag .x { cursor: pointer; opacity: .6; }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
-  textarea.txt { width: 100%; min-height: 84px; resize: vertical; }
+  /* 播放列表 */
+  .qtab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .qtab th { text-align: left; font-size: 11px; color: var(--sub); font-weight: 600;
+    padding: 4px 8px 9px; text-transform: uppercase; letter-spacing: .5px; }
+  .qtab td { padding: 8px; border-top: 1px solid var(--line-2); }
+  .qtab tr.now td { background: var(--accent-weak); }
+  .qtab tr.now .nm::before { content: "▸ "; color: var(--accent); font-weight: 700; }
+  .qtab .idx { color: #c9c9ce; font-variant-numeric: tabular-nums; width: 34px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px;
+    overflow: hidden; }
+  .seg button { font: inherit; font-size: 12.5px; border: 0; background: #fff;
+    padding: 6px 13px; cursor: pointer; color: var(--sub); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
 
-  details { margin: 12px 0; }
-  details summary { background: var(--card); border-radius: var(--radius);;
-                    padding: 14px 16px; font-weight: 600; list-style: none;
-                    cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
-  details summary::after { content: "▾"; float: right; color: var(--sub); }
-  details[open] summary::after { content: "▴"; }
-  details .card { margin-top: 8px; }
+  /* 时间线 */
+  .tl { position: relative; padding-left: 18px; }
+  .tl::before { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px;
+    width: 1px; background: var(--line); }
+  .tl .it { position: relative; padding: 7px 0; }
+  .tl .it::before { content: ""; position: absolute; left: -17px; top: 14px;
+    width: 7px; height: 7px; border-radius: 50%; background: #d4d4d8; }
+  .tl .it:first-child::before { background: var(--accent); }
+  .tl .song { font-weight: 600; font-size: 13.5px; }
+  .tl .tm { color: var(--sub); font-size: 12px; font-family: var(--mono); }
 
-  pre#logs { background: #1c1e21; color: #d1d5db; font-size: 11px; line-height: 1.5;
-             border-radius: 12px; padding: 12px; overflow: auto; max-height: 320px;
-             white-space: pre-wrap; }
+  /* 日志 */
+  pre.log { background: #fafafa; border: 1px solid var(--line-2); border-radius: 9px;
+    padding: 12px 14px; font: 12px/1.55 var(--mono); max-height: 380px;
+    overflow: auto; white-space: pre-wrap; word-break: break-all; color: #3f3f46; }
+  .logbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+    font-size: 12.5px; color: var(--sub); }
 
-  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px;
-           background: rgba(28,30,33,.92); color: #fff; border-radius: 12px;
-           padding: 10px 18px; font-size: 14px; opacity: 0; transition: .3s;
-           pointer-events: none; z-index: 99; max-width: 80vw; }
-  #toast.show { opacity: 1; }
-  .unsaved { color: var(--brand); font-size: 12px; font-weight: 600; }
-  .hint { font-size: 12px; color: var(--sub); margin-top: 6px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  /* chips */
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 99px;
+    padding: 5px 13px; font-size: 13px; display: inline-flex; align-items: center;
+    gap: 7px; cursor: pointer; }
+  .chip.on { border-color: var(--accent); color: var(--accent);
+    background: var(--accent-weak); font-weight: 600; }
+  .chip .x { color: var(--sub); font-size: 13px; line-height: 1; }
+  .chip .x:hover { color: var(--err); }
 
-  /* M10 账号绑定 */
-  #qr-box { text-align:center; padding:14px; border-radius:12px;
-            background:#202226; margin:10px 0; }
-  #qr-img { width:232px; height:232px; border-radius:10px; background:#fff; padding:10px; }
-  .dtable { width:100%; border-collapse:collapse; font-size:13px; margin:10px 0; }
-  .dtable th { text-align:left; color:var(--sub); font-weight:600; padding:6px 8px;
-               border-bottom:1px solid #2a2d31; }
-  .dtable td { padding:6px 8px; border-bottom:1px solid #232528; }
-  .dtable tr.mi td { color: var(--brand); font-weight: 600; }
-  .minibtn { background:#2a2d31; color:#e5e7eb; border:none; border-radius:8px;
-             padding:4px 10px; cursor:pointer; font-size:12px; }
-  .minibtn:hover { background:#3a3e44; }
+  /* 词表表格 */
+  .wtab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .wtab th { text-align: left; font-size: 11px; color: var(--sub); font-weight: 600;
+    text-transform: uppercase; letter-spacing: .5px; padding: 4px 8px 9px; }
+  .wtab td { padding: 5px 8px; border-top: 1px solid var(--line-2); }
+  .wtab input, .wtab select { font-size: 13.5px; padding: 6px 10px; width: 100%; }
+  .wtab .ic { width: 34px; text-align: center; }
+  .wtab button { border: 0; background: none; cursor: pointer; font-size: 14px;
+    color: #d4d4d8; }
+  .wtab button:hover { color: var(--err); }
+
+  .empty { padding: 26px 0; text-align: center; color: #c9c9ce; font-size: 13px; }
+  .empty svg { width: 34px; height: 34px; margin-bottom: 8px; opacity: .55; }
+  .dtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .dtable th { text-align: left; font-size: 11px; color: var(--sub);
+    text-transform: uppercase; letter-spacing: .5px; padding: 5px 8px; }
+  .dtable td { padding: 7px 8px; border-top: 1px solid var(--line-2); }
+  .dtable tr.mi td { background: var(--accent-weak); }
+
+  /* toast */
+  #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; font-size: 13.5px; padding: 10px 20px;
+    border-radius: 99px; opacity: 0; transition: opacity .25s; pointer-events: none;
+    z-index: 99; max-width: 86vw; }
+  #toast.show { opacity: .96; }
+
+  /* QR 弹层 */
+  .qrbox { margin-top: 12px; text-align: center; }
+  .qrbox img { width: 210px; height: 210px; border: 1px solid var(--line);
+    border-radius: 10px; background: #fff; padding: 8px; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 22px;
+    max-width: 320px; box-shadow: 0 18px 50px rgba(0,0,0,.18); }
+  dialog::backdrop { background: rgba(24,24,27,.35); }
+
+  /* 移动 */
+  @media (max-width: 860px) {
+    body { display: block; }
+    aside { position: static; height: auto; flex-direction: row; align-items: center;
+      gap: 12px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line);
+      overflow-x: auto; }
+    .brand span { display: none; }
+    .side-foot { display: none; }
+    nav { flex-direction: row; gap: 4px; }
+    nav a { padding: 7px 11px; font-size: 13px; white-space: nowrap; }
+    nav a.on { box-shadow: none; background: var(--accent-weak); }
+    main { padding: 18px 14px 70px; }
+    .grid4, .stats { grid-template-columns: repeat(2, 1fr); }
+    .grid2 { grid-template-columns: 1fr; }
+    .hero .cover { width: 54px; height: 54px; }
+  }
 </style>
 </head>
 <body>
-<header><div class="in">
-  <h1>🎵 xiaoai-plus 控制台</h1>
-  <span id="hdr-state">加载中</span>
-  <span class="dot" id="dot"></span>
-</div></header>
 
-<main>
-  <!-- 统计 -->
-  <div class="stats" id="stats" style="display:none">
-    <div class="stat"><b id="st-music">0</b><span>音乐命中</span></div>
-    <div class="stat"><b id="st-ai">0</b><span>AI 问答</span></div>
-    <div class="stat"><b id="st-miss">0</b><span>未匹配</span></div>
-    <div class="stat"><b id="st-uptime">0s</b><span>已运行</span></div>
+<aside>
+  <div class="brand">
+    <div class="mark">♪</div>
+    <div><b>xiaoai-plus</b><span>小爱音箱 · AI 控制台</span></div>
+  </div>
+  <nav id="nav">
+    <a href="#/" data-v="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      概览</a>
+    <a href="#/general" data-v="general">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      基本配置</a>
+    <a href="#/music" data-v="music">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
+      音乐服务</a>
+    <a href="#/ai" data-v="ai">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      AI 服务</a>
+    <a href="#/logs" data-v="logs">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg>
+      日志</a>
+  </nav>
+  <div class="side-foot">
+    <div><span class="dot" id="ft-dot"></span><span id="ft-online">检测中…</span></div>
+    <div>运行 <span id="ft-uptime">–</span></div>
+    <button onclick="restartSvc()">重启服务</button>
+  </div>
+</aside>
+
+<main><div class="wrap">
+
+<!-- ================= 概览 ================= -->
+<section data-view="home">
+  <div class="pagehead"><h1>概览</h1><p id="home-sub">–</p></div>
+
+  <div class="card" style="padding:20px 22px">
+    <div class="hero" id="hero">
+      <div class="cover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg></div>
+      <div class="meta">
+        <div class="name empty" id="hero-name">音箱空闲中</div>
+        <div class="artist" id="hero-artist">对小爱说「播放晴天」或「AI 今天几号」试试</div>
+      </div>
+      <div class="row" style="gap:8px" id="hero-side"></div>
+    </div>
   </div>
 
-  <!-- M10 小米账号 · 音箱绑定 -->
-  <section class="card">
-    <h2>小米账号 · 音箱绑定</h2>
-    <div class="svc">
-      <div class="ic">🔓</div>
-      <div class="meta">
-        <div class="name">账号 <span id="auth-state">加载中</span></div>
-        <div class="desc" id="auth-desc">小米账号凭据决定语音链与云端控制是否可用</div>
-      </div>
-      <button class="btn secondary" id="auth-bind-btn" onclick="startQR()">扫码绑定</button>
+  <div class="stats" style="margin-bottom:14px">
+    <div class="stat"><b id="st-music" style="color:var(--accent)">0</b><span>音乐口令命中</span></div>
+    <div class="stat"><b id="st-ai">0</b><span>AI 对话触发</span></div>
+    <div class="stat"><b id="st-miss">0</b><span>口令未匹配</span></div>
+    <div class="stat"><b id="st-rej">0</b><span>被开关拦截</span></div>
+  </div>
+
+  <div class="card">
+    <h2>服务状态</h2>
+    <div class="row">
+      <span class="dot on" id="dot-dev"></span>
+      <div style="flex:1"><b id="dev-name">小米AI音箱</b> <span class="hint" id="dev-hw">–</span></div>
+      <span class="pill" id="pill-token">–</span>
     </div>
-    <div id="qr-box" style="display:none">
-      <img id="qr-img" alt="扫码二维码">
-      <p class="hint">手机「米家」App → 我的 → 右上角 ⊕「扫一扫」对准二维码</p>
-      <p class="hint" id="qr-wait">等待扫码中…（二维码约 2 分钟内有效）</p>
-      <p class="hint" style="display:none"><a id="qr-website" href="#" target="_blank">官方码图片打不开时点此兜底 ↗</a></p>
+    <div class="row">
+      <div style="flex:1"><b>音乐服务</b><span class="hint" style="display:block">口令点歌 · 白名单三源</span></div>
+      <label class="switch"><input type="checkbox" id="sw-music"><i></i></label>
     </div>
+    <div class="row">
+      <div style="flex:1"><b>AI 对话</b><span class="hint" style="display:block" id="ai-key-hint">触发词 –</span></div>
+      <label class="switch"><input type="checkbox" id="sw-ai"><i></i></label>
+    </div>
+  </div>
+</section>
 
-    <h2 style="margin-top:14px">我的小爱设备（云端）</h2>
-    <p class="hint">小米账号下的音箱列表；选中的那台执行语音口令。<b>did/hardware 以此为准</b>，改名/换机后刷新一下</p>
-    <div id="devlist"><p class="hint">（未绑定或未加载）</p></div>
-    <button class="btn secondary" onclick="loadDevices(true)">刷新设备列表</button>
+<!-- ================= 基本配置 ================= -->
+<section data-view="general" hidden>
+  <div class="pagehead"><h1>基本配置</h1><p>账号 · 设备 · 服务开关 · 场景</p></div>
 
-    <h2 style="margin-top:14px">局域网探测（可选）</h2>
-    <p class="hint">扫描本机所在子网（约 5 秒）；小爱音箱端口全关、云端受控，只能靠 MAC（小米段 3C:BD:3E 等）+ 主机名「miai…」认出来 —— 用于在云端列表里认出哪台是哪台</p>
-    <button class="btn secondary" onclick="lanScan()">扫描局域网</button>
-    <div id="lanlist"></div>
-
-    <h2 style="margin-top:14px">应急保活（自动守护）</h2>
-    <p class="hint">凭据防线纵深: ① 12h 滚动续期 ② passToken 自愈 ③ <b>账密自动重登</b>（连续失败 2 次自动熔断 24h 防锁号）④ <b>钉钉报警</b>（前两层兜不住时手机收通知）。密码仅存本机 config.json (600 权限)，任何接口永不回显</p>
+  <div class="card">
+    <h2>小米账号 <span class="r" id="acc-state"></span></h2>
     <div class="grid2">
-      <input id="acc-user" placeholder="小米账号（手机号/邮箱）">
-      <input id="acc-pass" type="password" placeholder="密码（清空保存＝删除）">
+      <div><label class="fl">手机号 / 账号</label><input class="txt" id="acc-user" placeholder="138…"></div>
+      <div><label class="fl">登录密码 <span class="hint">(账号登录兜底用)</span></label><input class="txt" id="acc-pass" type="text" autocomplete="off"></div>
+      <div><label class="fl">钉钉 Webhook <span class="hint">(可选)</span></label><input class="txt" id="acc-dthook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
+      <div><label class="fl">钉钉加签密钥 <span class="hint">(可选)</span></label><input class="txt" id="acc-dtsec" autocomplete="off"></div>
     </div>
-    <div class="grid2" style="margin-top:8px">
-      <input id="acc-dthook" placeholder="钉钉群机器人 webhook（含 access_token）">
-      <input id="acc-dtsec" type="password" placeholder="钉钉加签 secret（未开加签留空）">
+    <div class="row" style="margin-top:14px">
+      <button class="btn" onclick="saveAccount()">保存账号</button>
+      <button class="btn ghost sm" onclick="testDingtalk()">测试钉钉推送</button>
+      <span class="hint" id="qr-state"></span>
+      <button class="btn ghost sm" style="margin-left:auto" onclick="qrStart()">扫码登录 / 换绑</button>
     </div>
-    <div class="grid2" style="margin-top:8px">
-      <button class="btn secondary" onclick="saveAccount()">保存应急配置</button>
-      <button class="btn secondary" onclick="testDingtalk()">📡 测试钉钉</button>
-    </div>
-    <p class="hint" id="ka-line">守护战况: 加载中…</p>
+    <div class="qrbox" id="qrbox" hidden><div class="hint" id="qr-tip">米家 App 扫码…</div><img id="qr-img" alt="扫码登录"></div>
+  </div>
 
-    <div class="grid2" style="margin-top:14px">
-      <span class="hint" style="align-self:center" id="restart-hint">绑定 / 换主设备后需重启一次进程才接管语音链</span>
-      <button class="btn secondary" onclick="restartSvc()"> ⟳ 重启服务</button>
+  <div class="card">
+    <h2>音箱设备
+      <span class="r"><button class="btn ghost sm" onclick="scanLan()">扫描局域网</button></span></h2>
+    <div class="kv">
+      <div class="k">目标设备</div><div class="v" id="kv-dev">–</div>
+      <div class="k">账号登录</div><div class="v" id="kv-auth">–</div>
     </div>
-  </section>
+    <div id="lanlist" style="margin-top:10px"></div>
+  </div>
 
-  <!-- R1 服务开关 -->
-  <section class="card">
+  <div class="card">
     <h2>服务开关</h2>
-    <div class="svc">
-      <div class="ic">🎧</div>
-      <div class="meta">
-        <div class="name">音乐服务</div>
-        <div class="desc" id="desc-music">关闭后语音口令不再触发搜歌推流</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="sv-music"><i></i></label>
+    <div class="row">
+      <div style="flex:1"><b>音乐服务</b><span class="hint" style="display:block">关闭后所有音乐口令静默</span></div>
+      <label class="switch"><input type="checkbox" id="gsw-music"><i></i></label>
     </div>
-    <div class="svc">
-      <div class="ic">✨</div>
-      <div class="meta">
-        <div class="name">AI 对话</div>
-        <div class="desc" id="desc-ai">关闭后触发词（如「AI」）不再进入大模型</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="sv-ai"><i></i></label>
+    <div class="row">
+      <div style="flex:1"><b>AI 对话</b><span class="hint" style="display:block">关闭后触发词不再进入大模型</span></div>
+      <label class="switch"><input type="checkbox" id="gsw-ai"><i></i></label>
     </div>
-  </section>
+  </div>
 
-  <!-- M8 执行提示音 -->
-  <section class="card">
-    <h2>执行提示音</h2>
-    <div class="svc">
-      <div class="ic">🔔</div>
-      <div class="meta">
-        <div class="name">命中报幕</div>
-        <div class="desc" id="desc-cf">命中我方指令先 TTS 报一声，耳朵可分辨是谁在处理</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="cf-enabled"><i></i></label>
-    </div>
-    <div class="grid2" style="margin:10px 0">
-      <div class="field"><label>音乐侧文案</label>
-        <input class="txt" id="cf-music" placeholder="在线音乐"></div>
-      <div class="field"><label>AI 侧文案</label>
-        <input class="txt" id="cf-ai" placeholder="AI 对话"></div>
-    </div>
-    <button class="btn secondary block" onclick="saveCFText()">保存文案</button>
-  </section>
+  <div class="card">
+    <h2>场景 <span class="r hint">词表档案包 · 点击切换</span></h2>
+    <div class="chips" id="scn-chips"></div>
+  </div>
+</section>
 
-  <!-- R2 触发词·场景 -->
-  <section class="card">
-    <h2>触发词 · 场景 <span id="dirty"></span></h2>
-    <div class="chips" id="chips"></div>
-    <p class="hint" id="scn-hint"></p>
+<!-- ================= 音乐服务 ================= -->
+<section data-view="music" hidden>
+  <div class="pagehead"><h1>音乐服务</h1><p>播放列表 · 曲库口令 · 播放记录 · 日志</p></div>
 
-    <h2 style="margin-top:14px">AI 触发词</h2>
-    <div class="tags" id="ai-tags"></div>
-    <div class="grid2" style="margin-bottom:14px">
-      <input class="txt" id="ai-new" placeholder="新触发词，如：小艾">
-      <button class="btn secondary" onclick="addAItag()">+ 添加</button>
+  <div class="card">
+    <h2>播放列表
+      <span class="r seg" id="loop-seg">
+        <button data-l="one">单曲</button><button data-l="all" class="on">列表</button>
+        <button data-l="seq">顺序</button><button data-l="random">随机</button>
+      </span></h2>
+    <div id="qwrap"></div>
+  </div>
+
+  <div class="card">
+    <h2>曲库口令 <span class="r hint" id="wd-count">–</span></h2>
+    <p class="hint" style="margin-bottom:10px">对小爱说的词 → 音箱执行的动作。口令可叠加在「云音乐」类指令后动态点歌。</p>
+    <div id="wd-wrap">
+      <table class="wtab"><thead><tr><th style="width:44%">口令</th><th>动作</th><th class="ic"></th></tr></thead><tbody id="wd-body"></tbody></table>
     </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost sm" onclick="wdAdd()">＋ 加口令</button>
+      <button class="btn sm" onclick="wdSave()">保存词表</button>
+      <span class="hint" id="wd-dirty"></span>
+    </div>
+  </div>
 
-    <h2>音乐口令表</h2>
-    <div id="words"></div>
+  <div class="card">
+    <h2>最近播放</h2>
+    <div class="tl" id="mhist"><p class="hint">加载中…</p></div>
+  </div>
+
+  <div class="card">
+    <h2>音乐日志 <span class="r hint">开播 · 拉流 · 口令</span></h2>
+    <pre class="log" id="mlog">…</pre>
+  </div>
+</section>
+
+<!-- ================= AI 服务 ================= -->
+<section data-view="ai" hidden>
+  <div class="pagehead"><h1>AI 服务</h1><p>BrainLink · GLM 配置 · 对话日志</p></div>
+
+  <div class="card">
+    <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
     <div class="grid2">
-      <button class="btn secondary" onclick="addWord()">+ 添加口令</button>
-      <button class="btn" id="savebtn" onclick="saveScenarios()">保存并生效</button>
+      <div><label class="fl">API Key</label><input class="txt" id="ai-key" type="password" placeholder="留空 = 保留已保存的 key"></div>
+      <div><label class="fl">模型</label><input class="txt" id="ai-model" placeholder="GLM-5.3"></div>
     </div>
-  </section>
+    <div style="margin-top:12px"><label class="fl">触发词 <span class="hint">(逗号分隔, 说这些词开头才进 AI)</span></label>
+      <input class="txt" id="ai-kw" placeholder="AI, 智能体"></div>
+    <div style="margin-top:12px" id="prompt-wrap"><label class="fl">人设提示词</label>
+      <textarea class="txt" id="ai-prompt" rows="4"></textarea></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" onclick="saveAI()">保存 AI 配置</button>
+      <span class="hint">音箱说「AI 讲个笑话」可验证全链路</span>
+    </div>
+  </div>
 
-  <!-- 高级 -->
-  <details>
-    <summary>高级设置（AI 模型 / 提示词）</summary>
-    <section class="card">
-      <div class="field"><label>Base URL</label>
-        <input class="txt" id="ai-baseurl"></div>
-      <div class="field"><label>模型</label>
-        <input class="txt" id="ai-model"></div>
-      <div class="field"><label>选歌模型</label>
-        <input class="txt" id="ai-pickmodel" placeholder="留空=跟随对话模型">
-        <p class="hint">「播放X」点歌时 AI 从候选挑曲用的模型; Flash快但歌手约束弱, 标准版稳; 改后即时生效</p></div>
-      <div class="field"><label>AI 通道模式 (BrainLink)</label>
-        <select class="txt" id="ai-mode">
-          <option value="qwenpaw">qwenpaw — 走 QwenPaw agent (coco 全工具)</option>
-          <option value="direct">direct — 直调 LLM 网关 (兜底/排障)</option>
-        </select>
-        <p class="hint">qwenpaw 能查日期/播歌/定闹钟; console 连不上自动落回 direct; 改后即时生效</p></div>
-      <div class="field"><label>QwenPaw Console 地址</label>
-        <input class="txt" id="ai-consoleurl" placeholder="http://127.0.0.1:8088">
-        <p class="hint">音箱问答实际提交的 console chat/task 入口; 同机默认一般不用动, 分机部署才需要改</p></div>
-      <div class="field"><label>会话名 (session)</label>
-        <input class="txt" id="ai-session" placeholder="speaker">
-        <p class="hint">音箱在 coco 聊天列表里的独立会话名, 换名=换会话</p></div>
-      <div class="field"><label>单轮预算 (秒)</label>
-        <input class="txt" id="ai-timeouts" type="number" placeholder="45">
-        <p class="hint">console 单轮总时长预算, 超时自动放弃并兜底; 留空=默认 45</p></div>
-      <p class="hint" id="run-info"></p>
-      <div class="field"><label>系统提示词</label>
-        <textarea class="txt" id="ai-prompt"></textarea>
-        <p class="hint" id="ai-keyhint"></p></div>
-      <button class="btn block" onclick="saveAI()">保存 AI 设置</button>
-    </section>
-  </details>
+  <div class="card">
+    <h2>AI 对话日志 <span class="r hint">[AI] 触发链</span></h2>
+    <pre class="log" id="ailog">…</pre>
+  </div>
+</section>
 
-  <!-- 日志 -->
-  <details>
-    <summary>实时日志</summary>
-    <section class="card">
-      <label style="font-size:13px;color:var(--sub)">
-        <input type="checkbox" id="log-auto"> 自动刷新（2s）　
-      </label>
-      <pre id="logs">…</pre>
-    </section>
-  </details>
-</main>
+<!-- ================= 日志 ================= -->
+<section data-view="logs" hidden>
+  <div class="pagehead"><h1>日志</h1><p>全量服务日志</p></div>
+  <div class="card">
+    <div class="logbar">
+      <span>行数</span>
+      <select class="sel" style="width:auto" id="logn">
+        <option value="100">100</option><option value="400" selected>400</option>
+        <option value="1000">1000</option>
+      </select>
+      <label class="row" style="gap:6px;font-size:inherit"><input type="checkbox" id="log-auto" checked> 自动滚动到底</label>
+      <span class="hint mono" style="margin-left:auto" id="log-src"></span>
+    </div>
+    <pre class="log" id="logs" style="max-height:64vh">…</pre>
+  </div>
+</section>
+
+</div></main>
+
 <div id="toast"></div>
 
 <script>
-'use strict';
-/* ============ 状态 ============ */
-let scenarios = [];      // [{name, ai_keywords, word_dict, match_order}]
-let active = '';
-let dirty = false;
-const OPNAME = { online_play:'播放(在线)', stop:'停止', next:'下一首', prev:'上一首',
-  loop_one:'单曲循环', loop_all:'全部循环', loop_random:'随机播放',
-  loop_sin:'单曲播放', loop_seq:'顺序播放' };
-
-/* ============ 工具 ============ */
+/* ================= 基础 ================= */
 const $ = id => document.getElementById(id);
-const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function toast(msg, ms=1800) {
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg, ms) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), ms);
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms || 1900);
 }
-async function api(path, opts={}) {
+async function api(path, opts = {}) {
   const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opts));
-  if (!r.ok) throw new Error((await r.text()) || r.status);
+  if (!r.ok) { let m = 'HTTP ' + r.status; try { m = (await r.json()).error || m;
+  } catch (_) {} throw new Error(m); }
   return r.json();
 }
-function honorDirty() {
-  dirty = true;
-  $('dirty').innerHTML = '<span class="unsaved">·有未保存修改</span>';
-}
-function clearDirty() {
-  dirty = false; $('dirty').innerHTML = ''; $('savebtn').disabled = false;
-}
+const loopName = l => ({one:'单曲循环',all:'列表循环',seq:'顺序播放',random:'随机播放'}[l] || l);
 
-/* ============ 场景 ============ */
-function scn() { return scenarios.find(s => s.name === active); }
-function ensureArr() { const s = scn();
-  s.ai_keywords = s.ai_keywords || []; s.word_dict = s.word_dict || {};
-  s.match_order = s.match_order || Object.keys(s.word_dict);
+/* ================= 路由 ================= */
+const VIEWS = ['home','general','music','ai','logs'];
+let curView = 'home';
+function route() {
+  const h = (location.hash || '#/').replace('#/','');
+  const v = VIEWS.includes(h) ? h : 'home';
+  curView = v;
+  document.querySelectorAll('nav a').forEach(a =>
+    a.classList.toggle('on', a.dataset.v === v));
+  document.querySelectorAll('[data-view]').forEach(s =>
+    s.hidden = s.dataset.view !== v);
+  if (v === 'logs') loadLogs(true);
+  if (v === 'music') { mhistLoad(); wdLoad(); }
+  if (v === 'general') { loadAuth(); loadScn(); }
+  if (v === 'ai') { aiCfgLoad(); }
 }
+window.addEventListener('hashchange', route);
 
-async function loadScenarios() {
-  const d = await api('/api/scenarios');
-  scenarios = d.scenarios || []; active = d.active;
-  renderChips(); renderScnEditor();
-  clearDirty();
-}
-
-function renderChips() {
-  const el = $('chips'); el.innerHTML = '';
-  scenarios.forEach((s, i) => {
-    const c = document.createElement('span');
-    c.className = 'chip' + (s.name === active ? ' active' : '');
-    c.innerHTML = `${esc(s.name)}<span class="x"
-      onclick="event.stopPropagation();delScn(${i})" title="删除">×</span>`;
-    c.onclick = () => switchScn(s.name);
-    el.appendChild(c);
-  });
-  const add = document.createElement('span');
-  add.className = 'chip add'; add.textContent = '+ 新场景';
-  add.onclick = addScn;
-  el.appendChild(add);
-}
-
-function renderScnEditor() {
-  ensureArr();
-  const s = scn();
-  // hint
-  const kw = (s.ai_keywords||[]).map(esc).join(' / ') || '（无）';
-  $('scn-hint').textContent =
-    `当前场景「${s.name}」:${s.match_order.length} 条口令 · AI 触发词 ${kw}`;
-  // AI tags
-  const tags = $('ai-tags'); tags.innerHTML = '';
-  (s.ai_keywords||[]).forEach((k, i) => {
-    tags.insertAdjacentHTML('beforeend',
-      `<span class="tag">${esc(k)}<span class="x" onclick="delAItag(${i})">×</span></span>`);
-  });
-  // words
-  const w = $('words'); w.innerHTML = '';
-  (s.match_order||[]).forEach((k, i) => {
-    const op = s.word_dict[k] || '';
-    w.insertAdjacentHTML('beforeend', `
-      <div class="wrow">
-        <input class="txt" value="${esc(k)}" onchange="renWord(${i}, this.value)">
-        <select class="sel" onchange="setOp(${i}, this.value)">
-          ${Object.entries(OPNAME).map(([v,n]) =>
-            `<option value="${v}" ${v===op?'selected':''}>${n}</option>`).join('')}
-        </select>
-        <button class="iconbtn" onclick="moveWord(${i},-1)" title="上移">↑</button>
-        <button class="iconbtn" onclick="moveWord(${i},1)" title="下移">↓</button>
-        <button class="iconbtn danger" onclick="delWord(${i})">×</button>
-      </div>`);
-  });
-  renderChips();
-}
-
-/* 词序即匹配优先级 —— 上面的行先被匹配 */
-function renWord(i, nk) {
-  nk = nk.trim(); if (!nk) return renderScnEditor();
-  const s = scn(), ok = s.match_order[i];
-  if (s.match_order.includes(nk)) { toast('口令已存在'); return renderScnEditor(); }
-  s.match_order[i] = nk;
-  s.word_dict[nk] = s.word_dict[ok] || 'online_play';
-  delete s.word_dict[ok];
-  honorDirty(); renderScnEditor();
-}
-function setOp(i, v) { scn().word_dict[scn().match_order[i]] = v; honorDirty(); }
-function moveWord(i, d) {
-  const o = scn().match_order, j = i + d;
-  if (j < 0 || j >= o.length) return;
-  [o[i], o[j]] = [o[j], o[i]]; honorDirty(); renderScnEditor();
-}
-function delWord(i) {
-  const s = scn(), k = s.match_order[i];
-  s.match_order.splice(i, 1); delete s.word_dict[k];
-  honorDirty(); renderScnEditor();
-}
-function addWord() {
-  const k = prompt('新口令 (匹配优先级排最后,可用↑调整)\n例: 放周杰伦的歌');
-  if (!k) return;
-  if (scn().word_dict[k] != null) return toast('口令已存在');
-  ensureArr();
-  scn().word_dict[k] = 'online_play';
-  scn().match_order.push(k);
-  honorDirty(); renderScnEditor();
-}
-function delAItag(i) {
-  scn().ai_keywords.splice(i, 1); honorDirty(); renderScnEditor();
-}
-function addAItag() {
-  const k = $('ai-new').value.trim();
-  if (!k) return toast('先输入触发词');
-  if (scn().ai_keywords.includes(k)) return toast('已存在');
-  scn().ai_keywords.push(k); $('ai-new').value = '';
-  honorDirty(); renderScnEditor();
-}
-function addScn() {
-  const n = prompt('新场景名称\n例: 长辈极简 / 儿童模式');
-  if (!n) return;
-  if (scenarios.some(s => s.name === n)) return toast('名称已存在');
-  scenarios.push({ name:n, ai_keywords:['AI'], word_dict:{}, match_order:[] });
-  active = n; honorDirty(); renderScnEditor();
-}
-function delScn(i) {
-  const s = scenarios[i];
-  if (s.name === active) return toast('不能删除使用中的场景');
-  if (!confirm(`删除场景「${s.name}」?`)) return;
-  scenarios.splice(i, 1); honorDirty(); renderChips();
-}
-async function switchScn(name) {
-  if (dirty && !confirm('有未保存修改, 切换场景将先保存. 继续?')) return;
-  if (dirty) await saveScenarios(true);
-  active = name;
-  await api('/api/scenarios', { method:'PUT',
-    body: JSON.stringify({ scenarios, active }) });
-  renderScnEditor(); clearDirty();
-  toast(`已切换到「${name}」`);
-
-}
-
-/* ============ 保存 ============ */
-async function saveScenarios(silent) {
-  $('savebtn').disabled = true; // 防连点 (修复: 以前 honorDirty 里禁用导致删除后按钮永久灰死)
-  try {
-    await api('/api/scenarios', { method:'PUT',
-      body: JSON.stringify({ scenarios, active }) });
-    clearDirty();
-    if (!silent) toast('已保存并热生效 ✓');
-  } catch (e) {
-    $('savebtn').disabled = false;
-    toast('保存失败: '+e.message, 3000);
-  }
-}
-
-/* ============ 开关 ============ */
+/* ================= 概览 ================= */
 async function loadStatus() {
   try {
-    const d = await api('/api/status');
-    const on = d.online;
-    if (on) { $('dot').className = 'dot on'; $('hdr-state').textContent = '在线'; }
-    else    { $('dot').className = 'dot off'; $('hdr-state').textContent = '离线'; }
-    $('stats').style.display = 'grid';
-    $('st-music').textContent = d.stats.music_hits;
-    $('st-ai').textContent = d.stats.ai_hits;
-    $('st-miss').textContent = d.stats.misses;
-    $('st-uptime').textContent = fmtUp(d.uptime_sec);
-    $('ai-keyhint').textContent = 'API Key: '+d.ai_key_state+'（密钥不在此页展示）';
-    $('sv-music').checked = d.services.music;
-    $('sv-ai').checked = d.services.ai;
-    $('desc-music').textContent = d.services.music
-      ? '开启中 · 口令触发搜歌推流' : '已关闭 · 语音口令静默';
-    $('desc-ai').textContent = d.services.ai
-      ? '开启中 · 触发词进入大模型' : '已关闭 · 触发词不响应';
-  } catch (e) { $('hdr-state').textContent = '连接失败'; }
+    const s = await api('/api/status');
+    $('st-music').textContent = s.stats.music_hits;
+    $('st-ai').textContent = s.stats.ai_hits;
+    $('st-miss').textContent = s.stats.misses;
+    $('st-rej').textContent = s.stats.rejected;
+    $('sw-music').checked = $('gsw-music').checked = s.services.music;
+    $('sw-ai').checked = $('gsw-ai').checked = s.services.ai;
+    $('ai-key-hint').textContent = '模型 ' + (s.ai_model || '–') + ' · key ' + (s.ai_key_state || '未配置');
+    $('home-sub').textContent = '场景「' + s.active_scenario + '」· ' + s.scenario_names.length + ' 个档案包';
+    const up = s.uptime_sec, h = Math.floor(up/3600), m = Math.floor(up%3600/60);
+    $('ft-uptime').textContent = h > 0 ? h + 'h' + m + 'm' : m + 'm';
+    const on = s.logical_ok ? s.online : false;
+    $('ft-online').textContent = on ? '音箱在线' : '音箱离线/未知';
+    $('ft-dot').className = 'dot ' + (on ? 'on' : 'off');
+    $('dot-dev').className = 'dot ' + (on ? 'on' : 'off');
+    if (curView === 'ai') $('ai-pill').textContent = s.ai_model || '–';
+  } catch (e) { console.warn(e); }
 }
-function fmtUp(s) {
-  if (s < 60) return s + 's';
-  if (s < 3600) return Math.floor(s/60) + 'm';
-  return Math.floor(s/3600) + 'h' + Math.floor((s%3600)/60) + 'm';
+
+async function loadNow() {
+  let n = {playing:false, queue:[]};
+  try { n = await api('/api/player/now'); } catch (_) {}
+  const nm = $('hero-name'), ar = $('hero-artist'), side = $('hero-side');
+  if (n.playing && n.current) {
+    nm.textContent = n.current.name; nm.className = 'name';
+    ar.textContent = n.current.artist + ' · ' + n.current.source;
+    side.innerHTML = '<span class="eq"><i></i><i></i><i></i></span>' +
+      '<span class="pill ok">' + loopName(n.loop) + '</span>';
+  } else if (n.queue && n.queue.length) {
+    nm.textContent = '暂停中 / 待恢复'; nm.className = 'name empty';
+    ar.textContent = '队列存 ' + n.queue.length + ' 首 · 重启后可续播';
+    side.innerHTML = '<span class="pill">' + loopName(n.loop) + '</span>';
+  } else {
+    nm.textContent = '音箱空闲中'; nm.className = 'name empty';
+    ar.textContent = '对小爱说「播放晴天」或「AI 今天几号」试试';
+    side.innerHTML = '';
+  }
+  renderQueue(n);
 }
+
+function renderQueue(n) {
+  const q = n.queue || [];
+  const wrap = $('qwrap');
+  if (!q.length) {
+    wrap.innerHTML = '<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg><div>队列为空 — 说「云音乐放首歌」来填充播放列表</div></div>';
+    return;
+  }
+  let rows = q.map((s, i) =>
+    `<tr class="${n.playing && n.current && s.name === n.current.name && s.artist === n.current.artist ? 'now' : ''}">` +
+    `<td class="idx">${String(i+1).padStart(2,'0')}</td>` +
+    `<td class="nm">${esc(s.name)}</td><td>${esc(s.artist)}</td>` +
+    `<td style="color:var(--sub)">${esc(s.source)}</td></tr>`).join('');
+  wrap.innerHTML = '<table class="qtab"><thead><tr><th>#</th><th>歌名</th><th>歌手</th><th>源</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  document.querySelectorAll('#loop-seg button').forEach(b =>
+    b.classList.toggle('on', b.dataset.l === n.loop));
+}
+
 async function toggleService(name, el) {
+  const val = el.checked;
   try {
-    await api('/api/services', { method:'PUT',
-      body: JSON.stringify({ music: $('sv-music').checked, ai: $('sv-ai').checked }) });
-    toast((el.checked ? '已开启 ' : '已关闭 ') + (name==='music'?'音乐服务':'AI 对话') + ' ✓');
-  } catch (e) { el.checked = !el.checked; toast('失败: '+e.message); }
-  loadStatus();
+    await api('/api/services', {method:'PUT',
+      body: JSON.stringify({music: name === 'music' ? val : $('sw-music').checked,
+                            ai:     name === 'ai'     ? val : $('sw-ai').checked})});
+    if (name === 'music') { $('sw-music').checked = val; $('gsw-music').checked = val; }
+    else { $('sw-ai').checked = val; $('gsw-ai').checked = val; }
+    toast((name === 'music' ? '音乐' : 'AI') + '服务已' + (val ? '开启' : '关闭'));
+  } catch (e) { el.checked = !val; toast('失败: ' + e.message, 3000); }
 }
-
-/* ============ 高级 / 提示音 ============ */
-async function loadAI() {
-  const c = await api('/api/config');
-  $('ai-baseurl').value = c.ai.base_url || '';
-  $('ai-model').value = c.ai.model || '';
-  $('ai-pickmodel').value = c.ai.pick_model || '';
-  $('ai-mode').value = c.ai.mode || 'direct';
-  $('ai-consoleurl').value = c.ai.console_url || '';
-  $('ai-session').value = c.ai.session || '';
-  $('ai-timeouts').value = c.ai.timeout_s || '';
-  $('run-info').textContent = '运行环境: 服务端口 :'
-    + (c.stream && c.stream.port)
-    + ' (端口改动需改 config.json 重启) · 音箱 '
-    + ((c.device && c.device.hardware) || '未配置');
-  $('ai-prompt').value = c.ai.prompt || '';
-  $('cf-enabled').checked = (c.confirm && c.confirm.enabled) || false;
-  $('cf-music').value = (c.confirm && c.confirm.music) || '';
-  $('cf-ai').value = (c.confirm && c.confirm.ai) || '';
-}
-function descCF(on) {
-  $('desc-cf').textContent = on
-    ? '开启中 · 播放/切歌先报一声「' + $('cf-music').value.trim() + '」'
-    : '已关闭 · 命中指令直接执行';
-}
-async function putConfirm(enabled, music, ai) {
-  const c = await api('/api/config');
-  c.confirm = Object.assign({}, c.confirm, {enabled, music, ai: ai});
-  await api('/api/config', { method:'PUT', body: JSON.stringify(c) });
-}
-async function toggleCF(el) {
-  try {
-    await putConfirm(el.checked, $('cf-music').value.trim(), $('cf-ai').value.trim());
-    toast((el.checked ? '已开启 ' : '已关闭 ') + '命中报幕 ✓');
-    descCF(el.checked);
-  } catch (e) { el.checked = !el.checked; toast('失败: '+e.message); }
-}
-async function saveCFText() {
-  try {
-    const on = $('cf-enabled').checked;
-    await putConfirm(on, $('cf-music').value.trim(), $('cf-ai').value.trim());
-    descCF(on);
-    toast('报幕文案已热生效 ✓');
-  } catch (e) { toast('保存失败: '+e.message, 3000); }
-}
-async function saveAI() {
-  const c = await api('/api/config');
-  c.ai.base_url = $('ai-baseurl').value.trim();
-  c.ai.model = $('ai-model').value.trim();
-  c.ai.pick_model = $('ai-pickmodel').value.trim();
-  c.ai.mode = $('ai-mode').value;
-  c.ai.console_url = $('ai-consoleurl').value.trim();
-  c.ai.session = $('ai-session').value.trim();
-  c.ai.timeout_s = parseInt($('ai-timeouts').value, 10) || 0; // 0 → 后端 Normalize 归默认 45
-  c.ai.prompt = $('ai-prompt').value.trim();
-  c.ai.api_key = ''; // 空=后端保留旧值
-  // confirm 从当前 DOM 读回, 防 PUT 全量时丢失刚改未存的文案
-  c.confirm = Object.assign({}, c.confirm, {
-    enabled: $('cf-enabled').checked,
-    music: $('cf-music').value.trim(),
-    ai: $('cf-ai').value.trim(),
-  });
-  try {
-    await api('/api/config', { method:'PUT', body: JSON.stringify(c) });
-    toast('AI 设置已热生效 ✓');
-  } catch (e) { toast('保存失败: '+e.message, 3000); }
-}
-
-/* ============ M10 账号绑定 / 音箱探测 ============ */
-async function loadAuth() {
-  try {
-    const d = await api('/api/auth/status');
-    const st = $('auth-state'), de = $('auth-desc');
-    if (d.process_bound) {
-      if (d.alive === false) {
-        st.textContent = '已失效 ⚠'; st.style.color = '#e5534b';
-        de.textContent = 'token 已过期 (小米云拒识)。服务会自动静默续期; 若迟迟不恢复, 点下方扫码绑定';
-      } else {
-        st.textContent = '已绑定 ✓'; st.style.color = '';
-        let desc = '凭据来源: ' + (d.source || '兼容位');
-        if (d.qr && d.qr.bound) {
-          desc += ` · 登录态剩 ${Math.max(0, d.qr.expire_days).toFixed(0)} 天 (到期前自动续)`;
-        }
-        de.textContent = desc;
-      }
-      $('restart-hint').textContent = '当前主设备: ' + ((d.device && d.device.hardware) || '未配置');
-    } else {
-      st.textContent = '未绑定'; st.style.color = '';
-      de.textContent = '扫码后即可列出设备并控制音箱 —— 全程本页完成, 无需命令行';
-    }
-    // M11: 账号配置回填真值 (2026-11-29 用户拍板可回显; 保存时空值语义见 saveAccount)
-    const acc = d.account || {};
-    $('acc-user').value = acc.username || '';
-    $('acc-pass').value = acc.password || '';
-    $('acc-dthook').value = acc.dingtalk_webhook || '';
-    $('acc-dtsec').value = acc.dingtalk_secret || '';
-    const accOK = (acc.username_set ? '账号✓ ' : '') + (acc.password_set ? '密码✓ ' : '') +
-                  (acc.dingtalk_set ? '钉钉✓' : '钉钉未配');
-    if (d.process_bound) {
-      $('restart-hint').textContent = (d.device && d.device.hardware ? '主设备: ' + d.device.hardware + ' · ' : '') + accOK;
-    }
-    // M11: watchdog 战况
-    const ka = d.keepalive || {};
-    let ktxt = '守护战况: 巡检每整点 · 保活滚动每 12h';
-    if (ka.last_keepalive_min != null) ktxt += ' · 上次滚动续期 ' + ka.last_keepalive_min + ' 分钟前';
-    if (ka.last_probe_ok === true) ktxt += ' · 探活 ✓';
-    if (ka.last_probe_ok === false) ktxt += ' · 探活 ✗ (自愈链待命)';
-    if (acc.pwd_locked) ktxt += ' · ⚠ L2 账密熔断中 (24h)';
-    $('ka-line').textContent = ktxt;
-  } catch (e) { $('auth-state').textContent = '查询失败'; }
-}
-
-let qrAbort = null;
-async function startQR() {
-  if (qrAbort) { qrAbort.abort(); qrAbort = null; }
-  const btn = $('auth-bind-btn'); btn.disabled = true; btn.textContent = '生成中…';
-  try {
-    const d = await api('/api/auth/qr/start', { method:'POST' });
-    if (d.refreshed) {
-      toast('账号仍在线, 已静默续期 ✓');
-      await loadAuth(); await loadDevices(true);
-      return;
-    }
-    $('qr-box').style.display = 'block';
-    if (d.qr_png) $('qr-img').src = d.qr_png;
-    if (d.official_qr) {
-      const a = $('qr-website'); a.href = d.official_qr;
-      a.parentElement.style.display = '';
-    }
-    waitQR();
-  } catch (e) {
-    toast('生成二维码失败: ' + e.message, 3200);
-  } finally {
-    btn.disabled = false; btn.textContent = '扫码绑定';
-  }
-}
-
-async function waitQR() {
-  qrAbort = new AbortController();
-  $('qr-wait').textContent = '等待手机扫码…（米家 App 扫一扫）';
-  try {
-    const r = await fetch('/api/auth/qr/wait', { signal: qrAbort.signal });
-    if (!r.ok) throw new Error((await r.text()) || ('HTTP ' + r.status));
-    $('qr-box').style.display = 'none';
-    toast('绑定成功 ✓ 下面挑一台设为主设备', 2600);
-    await loadAuth(); await loadDevices(true);
-  } catch (e) {
-    if (e.name === 'AbortError') return;
-    $('qr-wait').textContent = '超时未扫: ' + e.message + ' — 点[扫码绑定]重新生成';
-  }
-}
-
-async function loadDevices() {
-  try {
-    const d = await api('/api/devices');
-    const list = d.devices || [];
-    if (!list.length) {
-      $('devlist').innerHTML = '<p class="hint">账号下没有小爱设备 (米家 App 里确认音箱已绑到此账号)</p>';
-      return;
-    }
-    $('devlist').innerHTML =
-      '<table class="dtable"><tr><th>名称</th><th>型号</th><th>did</th><th>状态</th><th></th></tr>' +
-      list.map(v => `
-        <tr class="${v.current ? 'mi' : ''}">
-          <td>${esc(v.name || v.nickname || '-')}</td>
-          <td>${esc(v.hardware || '')}</td>
-          <td title="${esc(String(v.did || ''))}">${esc(String(v.did || '').slice(0, 5))}…</td>
-          <td>${v.presence === 'online' ? '🟢 在线' : '⚪ ' + esc(v.presence || '离线')}</td>
-          <td>${v.current
-            ? '<b>✓ 主设备</b>'
-            : `<button class="minibtn" onclick="useDevice('${esc(String(v.did || ''))}','${esc(v.hardware || '')}')">设为主设备</button>`}</td>
-        </tr>`).join('') + '</table>';
-  } catch (e) {
-    $('devlist').innerHTML = '<p class="hint">列表拉取失败: ' + esc(e.message) + ' （未绑定时先扫码）</p>';
-  }
-}
-
-async function useDevice(did, hw) {
-  if (did === '' || hw === '') return toast('设备缺少 did/hardware, 无法设置');
-  if (!confirm(`把主设备换成 ${hw} ?\n保存后需点 [重启服务] 才接管语音链`)) return;
-  try {
-    await api('/api/device/set', { method:'POST', body: JSON.stringify({ did, hardware: hw }) });
-    toast('已保存 ✓ 记得点 [重启服务] 生效', 2600);
-    loadDevices();
-  } catch (e) { toast('设置失败: ' + e.message, 3000); }
-}
-
-async function lanScan() {
-  $('lanlist').innerHTML = '<p class="hint">扫描中… (子网 /24 全扫, 约 10 秒)</p>';
-  try {
-    const d = await api('/api/lan/scan');
-    const hosts = d.hosts || [];
-    if (!hosts.length) { $('lanlist').innerHTML = '<p class="hint">子网 ' + d.subnet + ' 未发现存活主机</p>'; return; }
-    const rows = hosts.filter(h => h.likely_ai).concat(hosts.filter(h => !h.likely_ai));
-    $('lanlist').innerHTML =
-      '<p class="hint">子网 ' + esc(d.subnet) + ' · ' + hosts.length + ' 台在线 (小米设备置顶高亮; 音箱通常叫 miai…box)</p>' +
-      '<table class="dtable"><tr><th>IP</th><th>MAC</th><th>厂商</th><th>主机名</th></tr>' +
-      rows.map(h => `
-        <tr class="${h.likely_ai ? 'mi' : ''}">
-          <td>${esc(h.ip)}</td><td>${esc(h.mac)}</td>
-          <td>${esc(h.vendor)}</td><td>${esc(h.host || '')}</td>
-        </tr>`).join('') + '</table>';
-  } catch (e) { $('lanlist').innerHTML = '<p class="hint">扫描失败: ' + esc(e.message) + '</p>'; }
-}
+const bindSw = (id) => $(id).addEventListener('change', e =>
+  toggleService(id.replace(/^g?sw-/, ''), e.target));
+bindSw('sw-music'); bindSw('sw-ai'); bindSw('gsw-music'); bindSw('gsw-ai');
 
 async function restartSvc() {
   if (!confirm('重启服务会中断当前播放, launchd 约 3 秒自动拉回。\n继续?')) return;
-  try {
-    await api('/api/restart', { method:'POST' });
-    toast('重启中… 4 秒后本页自动刷新');
+  try { await api('/api/restart', {method:'POST'});
+    toast('重启中… 4 秒后自动刷新');
     setTimeout(() => location.reload(), 4000);
-  } catch (e) { toast('重启指令失败: ' + e.message, 3000); }
+  } catch (e) { toast('重启失败: ' + e.message, 3000); }
 }
 
-/* ============ M11 应急保活 ============ */
+/* ================= 基本配置: 账号/QR/设备 ================= */
+async function loadAuth() {
+  try {
+    const d = await api('/api/auth/status');
+    $('acc-user').value = d.account?.username || '';
+    $('acc-pass').value = d.account?.password || '';
+    $('acc-dthook').value = d.account?.dingtalk_webhook || '';
+    $('acc-dtsec').value = d.account?.dingtalk_secret || '';
+    const q = d.QR || {}, days = q.expire_days;
+    $('acc-state').innerHTML = q.exists
+      ? `<span class="pill ${days < 7 ? 'warn' : 'ok'}">扫码 token 剩 ${Math.floor(days)} 天</span>`
+      : '<span class="pill">未绑定</span>';
+    $('qr-state').textContent = q.exists ? '· token 到期自动滚动续期' : '';
+    $('kv-dev').innerHTML = d.device
+      ? `${esc(d.device.hardware)} · did <span class="mono">${esc(d.device.did)}</span> ${d.alive ? '· <span class="pill ok">进程在线</span>' : ''}`
+      : '<span class="hint">未定位 (待绑定)</span>';
+    $('kv-auth').innerHTML = q.bound ? '<span class="pill ok">QR 已绑定</span>'
+      : (q.exists ? '<span class="pill warn">token 存活 · 账密兜底待验证</span>' : '<span class="pill err">无凭据</span>');
+  } catch (e) { $('acc-state').innerHTML = '<span class="pill err">读取失败</span>'; }
+}
+
 async function saveAccount() {
   const body = {
-    username: $('acc-user').value.trim(),
-    password: $('acc-pass').value,           // 全量替换: 空=清除 (回显模式所见即所得)
-    dingtalk_webhook: $('acc-dthook').value.trim(),
-    dingtalk_secret: $('acc-dtsec').value,
+    username: $('acc-user').value.trim(), password: $('acc-pass').value,
+    dingtalk_webhook: $('acc-dthook').value.trim(), dingtalk_secret: $('acc-dtsec').value,
   };
-  if (!body.username && !body.password && !body.dingtalk_webhook && !body.dingtalk_secret
-      && !confirm('全部留空保存 = 清空全部应急配置。继续?')) return;
-  try {
-    await api('/api/account', { method: 'POST', body: JSON.stringify(body) });
-    toast('应急配置已保存 ✓ (watchdog 下小时巡检生效)');
-    loadAuth();
+  const all = Object.values(body).every(v => !v);
+  if (all && !confirm('全部留空保存 = 清空账号应急配置。继续?')) return;
+  try { await api('/api/account', {method:'POST', body: JSON.stringify(body)});
+    toast('账号配置已保存 ✓'); loadAuth();
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
 }
 
 async function testDingtalk() {
-  if (!$('acc-dthook').value.trim() && !confirm('webhook 输入框为空 — 用已保存的配置发测试。继续?')) return;
-  toast('推送中…');
-  try {
-    await api('/api/notify/test', { method: 'POST' });
-    toast('钉钉应已收到 ✓ 看一眼手机', 3000);
-  } catch (e) { toast('推送失败: ' + e.message, 3500); }
+  if (!$('acc-dthook').value.trim() && !confirm('webhook 为空 — 用已保存的配置发测试, 继续?')) return;
+  try { await api('/api/notify/test', {method:'POST'}); toast('测试推送已发出 ✓');
+  } catch (e) { toast('推送失败: ' + e.message, 3200); }
 }
 
-/* ============ 日志 ============ */
+let qrAbort = null;
+async function qrStart() {
+  try {
+    const d = await api('/api/auth/qr/start', {method:'POST'});
+    if (d.refreshed) { toast('passToken 存活, 已直接续期 ✓'); loadAuth(); return; }
+    $('qrbox').hidden = false;
+    $('qr-img').src = d.qr_png || d.official_qr;
+    $('qr-tip').textContent = '米家 App 扫码授权 (1 分钟内有效)…';
+    if (qrAbort) qrAbort.abort();
+    qrAbort = new AbortController();
+    qrWait(qrAbort.signal);
+  } catch (e) { toast('二维码生成失败: ' + e.message, 3200); }
+}
+async function qrWait(signal) {
+  try {
+    const r = await fetch('/api/auth/qr/wait', {signal});
+    const d = await r.json();
+    $('qr-tip').textContent = '扫码成功 ✓ 服务自愈重启中…';
+    toast('绑定成功, 5 秒后刷新');
+    setTimeout(() => location.reload(), 5000);
+  } catch (e) { if (e.name !== 'AbortError')
+    $('qr-tip').textContent = '等待扫码超时/取消 — 点「扫码登录」重试'; }
+}
+
+async function scanLan() {
+  const box = $('lanlist');
+  box.innerHTML = '<p class="hint">扫描 ' + '' + '局域网中… 约 10 秒</p>';
+  try {
+    const d = await api('/api/lan/scan');
+    const hosts = d.hosts || [];
+    if (!hosts.length) { box.innerHTML = '<p class="hint">子网 ' + esc(d.subnet) + ' 未发现存活主机</p>'; return; }
+    const rows = hosts.filter(h => h.likely_ai).concat(hosts.filter(h => !h.likely_ai));
+    box.innerHTML = '<p class="hint" style="margin-bottom:8px">子网 ' + esc(d.subnet) + ' · ' + hosts.length + ' 台在线 (小米设备高亮)</p>' +
+      '<table class="dtable"><tr><th>IP</th><th>MAC</th><th>厂商</th><th>主机名</th></tr>' +
+      rows.map(h => `<tr class="${h.likely_ai ? 'mi' : ''}"><td class="mono">${esc(h.ip)}</td><td class="mono">${esc(h.mac)}</td><td>${esc(h.vendor)}</td><td>${esc(h.host || '')}</td></tr>`).join('') + '</table>';
+  } catch (e) { box.innerHTML = '<p class="hint">扫描失败: ' + esc(e.message) + '</p>'; }
+}
+
+/* ================= 场景 ================= */
+let SCN = [];
+async function loadScn() {
+  try {
+    const d = await api('/api/scenarios');
+    SCN = d.scenarios;
+    renderScn(d.active);
+  } catch (e) { console.warn(e); }
+}
+function renderScn(active) {
+  $('scn-chips').innerHTML = SCN.map(s =>
+    `<span class="chip ${s.name === active ? 'on' : ''}" onclick="scnSwitch('${esc(s.name)}')">${esc(s.name)}
+      <span class="hint">· ${Object.keys(s.word_dict || {}).length} 词</span></span>`).join('');
+}
+async function scnSwitch(name) {
+  try { await api('/api/scenarios', {method:'PUT',
+    body: JSON.stringify({active: name, scenarios: SCN})});
+    toast('已切换到「' + name + '」'); loadScn(); loadStatus(); wdLoad();
+  } catch (e) { toast('切换失败: ' + e.message, 3200); }
+}
+
+/* ================= 音乐: 词表 ================= */
+let WDS = [];   // 编辑态 [{k, v, origK}]
+const WD_PRESETS = [
+  ['prev','上一首'], ['next','下一首'], ['stop','暂停'], ['loop_one','单曲循环'],
+  ['loop_all','全部循环'], ['random','随机播放'], ['seq','顺序播放'],
+  ['online_play','在线点歌(口令+歌名)']];
+
+async function wdLoad() {
+  try {
+    const d = await api('/api/scenarios');
+    SCN = d.scenarios;
+    const scn = SCN.find(s => s.name === d.active) || SCN[0];
+    const dict = scn.word_dict || {};
+    WDS = Object.entries(dict).map(([k, v]) => ({k, v}));
+    wdRender();
+  } catch (e) { $('wd-body').innerHTML = ''; }
+}
+function wdRender() {
+  const scn = SCN.find(s => s.name === (SCN._active || '')) || SCN[0];
+  $('wd-count').textContent = WDS.length + ' 条口令';
+  $('wd-body').innerHTML = WDS.map((w, i) =>
+    `<tr><td><input class="txt" value="${esc(w.k)}" oninput="WDS[${i}].k=this.value;wdDirty()"></td>` +
+    `<td><select class="sel" onchange="WDS[${i}].v=this.value;wdDirty()">` +
+    `<option value="${esc(w.v)}"${isPreset(w.v) ? '' : ' hidden'}>${esc(presetLabel(w.v))}</option>` +
+    WD_PRESETS.map(([v,l]) => `<option value="${v}"${w.v===v?' selected':''}>${l}</option>`).join('') +
+    `</select></td>` +
+    `<td class="ic"><button onclick="WDS.splice(${i},1);wdRender();wdDirty()">✕</button></td></tr>`).join('');
+}
+const isPreset = v => WD_PRESETS.some(p => p[0] === v);
+const presetLabel = v => { const p = WD_PRESETS.find(x => x[0] === v); return p ? p[1] : v; };
+function wdAdd() { WDS.push({k:'', v:'online_play'}); wdRender(); wdDirty(); }
+function wdDirty() { $('wd-dirty').textContent = '有未保存修改'; }
+async function wdSave() {
+  const d = await api('/api/scenarios');
+  const body = {active: d.active, scenarios: d.scenarios};
+  const scn = body.scenarios.find(s => s.name === d.active) || body.scenarios[0];
+  const dict = {};
+  for (const w of WDS) {
+    if (w.k.trim()) dict[w.k.trim()] = w.v.trim() || 'online_play';
+  }
+  scn.word_dict = dict;
+  // match_order: 老口令保序, 新增的插队到最前 (引擎按序首中即赢)
+  const old = scn.match_order || [];
+  const added = Object.keys(dict).filter(k => !old.includes(k));
+  scn.match_order = added.concat(old.filter(k => k in dict));
+  try {
+    await api('/api/scenarios', {method:'PUT', body: JSON.stringify(body)});
+    $('wd-dirty').textContent = ''; toast('词表已保存 ✓ 即时生效');
+    wdLoad(); loadScn();
+  } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+
+/* ================= 音乐: 历史/日志 ================= */
+async function mhistLoad() {
+  try {
+    const d = await api('/api/music/history?n=15');
+    if (!d.history?.length)
+      { $('mhist').innerHTML = '<p class="hint">还没有播放记录</p>'; return; }
+    $('mhist').innerHTML = d.history.map(h =>
+      `<div class="it"><div class="song">${esc(h.song)} <span class="pill" style="font-size:11px">${esc(h.source)}</span></div>
+        <div class="tm">${esc(h.at)} · ${Math.floor(h.sec/60)}:${String(h.sec%60).padStart(2,'0')}</div></div>`).join('');
+  } catch (e) { $('mhist').innerHTML = '<p class="hint">读取失败</p>'; }
+}
+
+function refreshLog(id, tag, n) {
+  api('/api/logs?tag=' + tag + '&n=' + n).then(d => {
+    const pre = $(id), old = pre.textContent;
+    const txt = (d.lines || []).join('\n');
+    const bottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    pre.textContent = txt;
+    if (old !== txt && bottom) pre.scrollTop = pre.scrollHeight;
+  }).catch(() => {});
+}
+
+/* ================= 日志页 ================= */
 async function loadLogs() {
+  const n = $('logn').value;
   try {
-    const d = await api('/api/logs?n=200');
-    const lines = d.lines || [];
+    const d = await api('/api/logs?n=' + n);
     const pre = $('logs');
-    const bottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-    pre.textContent = lines.join('\n');
-    if (bottom) pre.scrollTop = pre.scrollHeight;
-  } catch (e) { $('logs').textContent = '日志拉取失败: '+e.message; }
+    pre.textContent = (d.lines || []).join('\n');
+    if ($('log-auto').checked) pre.scrollTop = pre.scrollHeight;
+  } catch (e) { $('logs').textContent = '读取失败: ' + e.message; }
 }
-let logTimer = null;
-$('log-auto').onchange = e => {
-  logTimer && clearInterval(logTimer);
-  if (e.target.checked) logTimer = setInterval(loadLogs, 2000);
-};
+$('logn').onchange = () => loadLogs();
+$('log-auto').onchange = () => loadLogs();
 
-/* ============ 初始化 ============ */
-$('sv-music').onchange = e => toggleService('music', e.target);
-$('sv-ai').onchange = e => toggleService('ai', e.target);
-$('cf-enabled').onchange = e => toggleCF(e.target);
-window.addEventListener('beforeunload', e => {
-  if (dirty) { e.preventDefault(); e.returnValue = ''; }
-});
-(async () => {
-  await loadStatus(); await loadScenarios(); await loadAI(); loadLogs();
-  loadAuth(); loadDevices();
-  setInterval(loadStatus, 5000);
-})();
+/* ================= AI ================= */
+async function aiCfgLoad() {
+  try {
+    const [c, s] = await Promise.all([api('/api/config'), api('/api/status')]);
+    $('ai-model').value = c.ai?.model || '';
+    $('ai-key').value = '';
+    $('ai-key').placeholder = (s.ai_key_state || '未配置') + ' · 留空保留';
+    const scn = (c.scenarios || []).find(x => x.name === c.active_scenario) || (c.scenarios || [])[0];
+    $('ai-kw').value = scn ? (scn.ai_keywords || []).join(', ') : '';
+    $('ai-prompt').value = c.ai?.prompt || '';
+    $('ai-pill').textContent = s.ai_model || '–';
+  } catch (e) { toast('AI 配置读取失败: ' + e.message, 2500); }
+}
+async function saveAI() {
+  try {
+    const c = await api('/api/config');       // 全量透传 (key 空后端自动保留)
+    c.ai = c.ai || {};
+    const key = $('ai-key').value.trim();
+    c.ai.model = $('ai-model').value.trim() || 'GLM-5.3';
+    if (key) c.ai.api_key = key;
+    else delete c.ai.api_key;                  // 空 → 后端保留旧值
+    c.ai.prompt = $('ai-prompt').value;
+    const kws = $('ai-kw').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+    const scn = (c.scenarios || []).find(s => s.name === c.active_scenario);
+    if (scn) scn.ai_keywords = kws;
+    await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
+    toast('AI 配置已保存 ✓'); aiCfgLoad(); loadStatus();
+  } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+
+/* ================= 轮询 ================= */
+setInterval(() => {
+  loadStatus();
+  loadNow();
+  if (curView === 'music') refreshLog('mlog', 'music', 120);
+  if (curView === 'ai') refreshLog('ailog', 'ai', 120);
+  if (curView === 'logs') loadLogs();
+}, 5000);
+
+route(); loadStatus(); loadNow(); loadAuth(); loadScn();
 </script>
 </body>
 </html>
