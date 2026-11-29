@@ -90,7 +90,6 @@ func main() {
 	}
 	if tokErr == nil {
 		list, err := cl.DeviceList(ctx0)
-		_ = list // 首调仅探活; 成功路径用自愈后的重调结果
 		if err != nil {
 			// M10.1: 启动自愈 —— token 文件在而小米云拒识 (自然过期/坏值) 时,
 			// 先静默续期再重试; 自愈失败才冻成待绑定模式。
@@ -107,6 +106,8 @@ func main() {
 				log.Printf("[auth自愈] 失败: %v — 待绑定模式 (管理页扫码)", healErr)
 				tokErr = err
 			}
+		} else {
+			devices = list // M11 修复: 健康路径赋值曾被自愈改造误删 (真机 20:19 暴露)
 		}
 	}
 	if dev == nil && devices != nil {
@@ -151,6 +152,7 @@ func main() {
 			Online:   func() bool { return dev != nil && dev.Presence == "online" }, // 启动时快照
 			Passport: passport,
 			MinaCl:   cl,
+			Heal:      authSelfHeal, // M11: watchdog L1 双源续期钩子
 		})
 		// M9 BrainLink Phase B: coco 回调音乐控制 (api_token 门禁, 空 token=拒服务)
 		// M10: 待绑定模式不挂 v1 (dev nil 会炸播放链; 扫码+重启后自动恢复)

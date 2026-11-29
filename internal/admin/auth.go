@@ -32,13 +32,15 @@ import (
 
 	"github.com/mac/xiaoai-plus/internal/config"
 	"github.com/mac/xiaoai-plus/internal/mina"
+	"github.com/mac/xiaoai-plus/internal/notify"
 )
 
 // AuthCtx: Mount 注入 (nil 即整组端点隐藏)
 type authCtx struct {
-	st *State
-	pp *mina.Passport
-	cl *mina.Client
+	st   *State
+	pp   *mina.Passport
+	cl   *mina.Client
+	heal func(ctx context.Context) error // M11: L1 双源续期自愈 (main authSelfHeal)
 }
 
 func mountAuth(mux *http.ServeMux, ax authCtx) {
@@ -52,18 +54,36 @@ func mountAuth(mux *http.ServeMux, ax authCtx) {
 	mux.HandleFunc("/api/device/set", ax.apiDeviceSet)
 	mux.HandleFunc("/api/lan/scan", ax.apiLanScan)
 	mux.HandleFunc("/api/restart", apiRestart)
-	// token 自动续期守护: 每 6h 看一次, expire<7天 静默刷
-	go ax.autoRefreshDaemon()
-	log.Printf("admin: /api/auth /api/devices /api/lan/* /api/restart 已挂载")
+	mux.HandleFunc("/api/account", ax.apiAccountSet)   // M11: L2/L3 配置 (密码 write-only)
+	mux.HandleFunc("/api/notify/test", ax.apiNotifyTest) // M11: 钉钉连通性测试
+	go ax.watchdog()
+	log.Printf("admin: /api/auth /api/devices /api/lan/* /api/restart /api/account 已挂载")
 }
 
 // ---- GET /api/auth/status ----
+// M11: 追加 account 摘要 (write-only 密码只报有无) + keepalive 战况
 type authStatusResp struct {
 	ProcessBound bool   `json:"process_bound"` // 进程持有效 token (文件层)
 	Alive        *bool  `json:"alive,omitempty"` // 实探 device_list (M10.1; 401 事故后防"假绑定")
 	Source       string `json:"source"`        // token 来源文件 (路径明文, 无敏感值)
 	QR           mina.AuthStatus
 	Device       config.Device `json:"device"` // 当前目标音箱 cfg
+	Account      accountSummary `json:"account"`   // M11 L2/L3 配置摘要
+	Keepalive    kaState       `json:"keepalive"` // M11 watchdog 战况
+}
+
+type accountSummary struct {
+	Username    string `json:"username"`      // 掩码
+	UsernameSet bool   `json:"username_set"`
+	PasswordSet bool   `json:"password_set"` // 有无 (不回显)
+	DingtalkSet bool   `json:"dingtalk_set"`
+	PwdLocked   bool   `json:"pwd_locked"` // L2 熔断态
+}
+
+type kaState struct {
+	LastKeepaliveMin *int  `json:"last_keepalive_min,omitempty"` // 距上次滚动续期 (分钟)
+	LastProbeOK      *bool `json:"last_probe_ok,omitempty"`
+	NextHourlyMin    int   `json:"next_hourly_min"` // 距下次整点巡检
 }
 
 func (ax authCtx) apiAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +100,22 @@ func (ax authCtx) apiAuthStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	c := ax.st.Cfg()
 	resp.Device = c.Device
+	acct := c.Account
+	resp.Account = accountSummary{
+		Username:    maskUserID(acct.Username),
+		UsernameSet: acct.Username != "",
+		PasswordSet: acct.Password != "",
+		DingtalkSet: acct.DingtalkWebhook != "",
+		PwdLocked:   mina.PwdLocked(),
+	}
+	kaMu.Lock()
+	if !lastKeepalive.IsZero() {
+		min := int(time.Since(lastKeepalive).Minutes())
+		resp.Keepalive.LastKeepaliveMin = &min
+	}
+	resp.Keepalive.LastProbeOK = lastProbeOK
+	kaMu.Unlock()
+	resp.Keepalive.NextHourlyMin = 60 - time.Now().Minute()
 	writeJSON(w, resp)
 }
 
@@ -354,6 +390,66 @@ func normMAC(s string) string {
 	return strings.Join(out, ":")
 }
 
+// ---- POST /api/account: L2/L3 配置写入 ----
+// 语义: username/webhook/secret 全量替换 (空串=清空); password 空串=保持原值
+// (write-only: 永不回显; 响应只报配置有无, 不含任何值)
+func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", 405)
+		return
+	}
+	var req struct {
+		Username        string `json:"username"`
+		Password        string `json:"password"`
+		DingtalkWebhook string `json:"dingtalk_webhook"`
+		DingtalkSecret  string `json:"dingtalk_secret"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad json", 400)
+		return
+	}
+	c := ax.st.Cfg()
+	c.Account.Username = strings.TrimSpace(req.Username)
+	c.Account.DingtalkWebhook = strings.TrimSpace(req.DingtalkWebhook)
+	c.Account.DingtalkSecret = strings.TrimSpace(req.DingtalkSecret)
+	if req.Password != "" {
+		c.Account.Password = req.Password
+	}
+	if err := saveAndSwap(ax.st, c); err != nil {
+		http.Error(w, err.Error(), errStatus(err))
+		return
+	}
+	log.Printf("admin: 账号配置已更新 (user=%s掩码 %s 密码=%s 钉钉=%s)",
+		maskUserID(c.Account.Username), map[bool]string{true: "✓", false: "未填"}[c.Account.Username != ""],
+		map[bool]string{true: "已设", false: "未设"}[c.Account.Password != ""],
+		map[bool]string{true: "已设", false: "未设"}[c.Account.DingtalkWebhook != ""])
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// ---- POST /api/notify/test: 钉钉连通性实测 (L3 演习) ----
+func (ax authCtx) apiNotifyTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", 405)
+		return
+	}
+	acct := ax.st.Cfg().Account
+	d := notify.Dingtalk{Webhook: acct.DingtalkWebhook, Secret: acct.DingtalkSecret}
+	if !d.Enabled() {
+		http.Error(w, "钉钉 webhook 未配置 (先在本页保存)", 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	err := d.Send(ctx, "xiaoai-plus 钉钉通道测试",
+		"**✅ 通道正常**\n\n这是管理页「测试钉钉」发出的连通性测试。今后账号凭据出现危险状况时会推送提醒。")
+	if err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	log.Print("admin: 钉钉测试推送成功")
+	writeJSON(w, map[string]any{"ok": true})
+}
+
 // localIP: 剥 admin 依赖 main 的探测 (UDP dial 不发包, 同实现语义)
 func (ax authCtx) localIP() string {
 	conn, err := net.Dial("udp", "223.5.5.5:80")
@@ -369,25 +465,124 @@ func (ax authCtx) localIP() string {
 // ---- 自动续期守护 ----
 // auth.json expire<7天时 passToken 静默刷新; 成功则热换进程 token。
 // 失败 (passToken 也被服务端 invalidate) 只留日志, 等下次人工扫码。
-func (ax authCtx) autoRefreshDaemon() {
-	tk := time.NewTicker(6 * time.Hour)
+// ---- M11 watchdog: 账号保活四层纵深守护 ----
+//
+//	L0 主动保活: 探活健康且距上次滚动续期≥12h → passToken 滚动换新 (前移续命)
+//	L1 被动自愈: 探活失败 → 双源 passToken 续期 (main 注入 heal)
+//	L2 账密复活: L1 失败且配置了 username/password → serviceLoginAuth2 换全套新凭据
+//	L3 钉钉报警: L2 也失败/未配 → 推送群机器人 "需人工扫码" (30 分钟频控)
+var (
+	kaMu          sync.Mutex
+	lastKeepalive time.Time // 最近一次成功滚动续期
+	lastProbeOK   *bool      // 最近一次探活结果 (nil=还没探过)
+	lastErrPush   time.Time  // 最近一次 ERROR 级钉钉推送 (频控窗)
+)
+
+func (ax authCtx) watchdog() {
+	time.Sleep(40 * time.Second) // 等启动序列 (播放/轮询) 先稳
+	ax.watchOnce()
+	tk := time.NewTicker(time.Hour)
 	defer tk.Stop()
 	for range tk.C {
-		st := ax.pp.Status()
-		if !st.Bound || !st.HasPassToken {
-			continue
+		ax.watchOnce()
+	}
+}
+
+func (ax authCtx) watchOnce() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// 探活
+	_, perr := ax.cl.DeviceListQuiet(ctx)
+	ok := perr == nil
+	kaMu.Lock()
+	lastProbeOK = &ok
+	kaMu.Unlock()
+
+	if perr == nil {
+		kaMu.Lock()
+		due := time.Since(lastKeepalive) >= 12*time.Hour
+		kaMu.Unlock()
+		if due && ax.heal != nil {
+			// L0 保活: passToken 滚动续期 (Heal 成功即双源写回+热换)
+			if err := ax.heal(ctx); err == nil {
+				kaMu.Lock()
+				lastKeepalive = time.Now()
+				kaMu.Unlock()
+				log.Print("[watchdog] L0 主动保活: passToken 滚动续期+热换 (12h 节拍)")
+			} else {
+				log.Printf("[watchdog] L0 保活续期失败 (不致命, 下小时再试): %v", err)
+			}
 		}
-		if st.ExpireDays >= 7 {
-			continue
+		return
+	}
+
+	// L1 被动自愈
+	log.Printf("[watchdog] 探活失败: %v — 自愈链启动", perr)
+	if ax.heal != nil {
+		if err := ax.heal(ctx); err == nil {
+			log.Print("[watchdog] L1 passToken 双源续期+热换成功 (无感恢复)")
+			return
+		} else {
+			log.Printf("[watchdog] L1 双源续期失败: %v — 升级 L2 账密", err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := ax.pp.Refresh(ctx)
-		cancel()
-		if err != nil {
-			log.Printf("auth: token 剩 %.1f 天, 自动续期失败: %v", st.ExpireDays, err)
-			continue
+	}
+
+	// L2 账密复活
+	acct := ax.st.Cfg().Account
+	if acct.Username == "" || acct.Password == "" {
+		ax.pushDing("ERROR", "xiaoai-plus 语音链已断", fmt.Sprintf(
+			"passToken 续期失败, 且账号密码未配置 (L2 跳过)。\n探活错误: %v\n\n**请扫码恢复**: 打开管理页 → 扫码绑定 → 重启服务", perr))
+		return
+	}
+	if mina.PwdLocked() {
+		ax.pushDing("ERROR", "xiaoai-plus 语音链已断", "账密连续失败已熔断 (24h 自动解禁)。\n**请扫码恢复**: 管理页 → 扫码绑定 → 重启服务")
+		return
+	}
+	af, err := ax.pp.PasswordLogin(ctx, acct.Username, acct.Password)
+	if err != nil {
+		ax.pushDing("ERROR", "xiaoai-plus 账号战况", fmt.Sprintf(
+			"L2 账密复活失败: %v\npassToken 也已失效。\n\n**请扫码恢复**: 管理页 → 扫码绑定 → 重启服务", err))
+		return
+	}
+	// L2 成功: 无感恢复, 推一条知会 (用户应知道凭据换过)
+	ax.cl.SetToken(af.ToToken())
+	kaMu.Lock()
+	lastKeepalive = time.Now()
+	kaMu.Unlock()
+	log.Printf("[watchdog] L2 账密复活成功 — 凭据已热换")
+	ax.pushDing("WARNING", "xiaoai-plus 账号已自动恢复", "passToken 失效后已用配置的密码自动重登成功, 语音链已恢复, 无需处理。")
+}
+
+// pushDing: L3 报警出口。level ERROR 频控 30min (WARNING 不频控——量少且重要)。
+// webhook/secret 从热配置实时取 (面板刚保存即可生效); 发送失败只日志, 不阻塞守护。
+func (ax authCtx) pushDing(level, title, text string) {
+	acct := ax.st.Cfg().Account
+	d := notify.Dingtalk{Webhook: acct.DingtalkWebhook, Secret: acct.DingtalkSecret}
+	if !d.Enabled() {
+		log.Printf("[watchdog] L3 欲推 %-7s「%s」但钉钉 webhook 未配置 — 请在管理页账号卡填写", level, title)
+		return
+	}
+	if level == "ERROR" {
+		kaMu.Lock()
+		if time.Since(lastErrPush) < 30*time.Minute {
+			kaMu.Unlock()
+			log.Printf("[watchdog] ERROR 频控中, 本次跳过: %s", title)
+			return
 		}
-		ax.applyQRAuth()
-		log.Printf("auth: token 已自动续期 (+30 天) 并热换")
+		kaMu.Unlock()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err := d.Send(ctx, title, text+"")
+	cancel()
+	if level == "ERROR" && err == nil {
+		kaMu.Lock()
+		lastErrPush = time.Now()
+		kaMu.Unlock()
+	}
+	if err != nil {
+		log.Printf("[watchdog] 钉钉推送失败: %v", err)
+	} else {
+		log.Printf("[watchdog] 钉钉已推 (%s): %s", level, title)
 	}
 }

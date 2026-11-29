@@ -170,6 +170,22 @@
     <button class="btn secondary" onclick="lanScan()">扫描局域网</button>
     <div id="lanlist"></div>
 
+    <h2 style="margin-top:14px">应急保活（自动守护）</h2>
+    <p class="hint">凭据防线纵深: ① 12h 滚动续期 ② passToken 自愈 ③ <b>账密自动重登</b>（连续失败 2 次自动熔断 24h 防锁号）④ <b>钉钉报警</b>（前两层兜不住时手机收通知）。密码仅存本机 config.json (600 权限)，任何接口永不回显</p>
+    <div class="grid2">
+      <input id="acc-user" placeholder="小米账号（手机号/邮箱）">
+      <input id="acc-pass" type="password" placeholder="密码（留空＝不修改）">
+    </div>
+    <div class="grid2" style="margin-top:8px">
+      <input id="acc-dthook" placeholder="钉钉群机器人 webhook（含 access_token）">
+      <input id="acc-dtsec" type="password" placeholder="钉钉加签 secret（未开加签留空）">
+    </div>
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn secondary" onclick="saveAccount()">保存应急配置</button>
+      <button class="btn secondary" onclick="testDingtalk()">📡 测试钉钉</button>
+    </div>
+    <p class="hint" id="ka-line">守护战况: 加载中…</p>
+
     <div class="grid2" style="margin-top:14px">
       <span class="hint" style="align-self:center" id="restart-hint">绑定 / 换主设备后需重启一次进程才接管语音链</span>
       <button class="btn secondary" onclick="restartSvc()"> ⟳ 重启服务</button>
@@ -579,6 +595,23 @@ async function loadAuth() {
       st.textContent = '未绑定'; st.style.color = '';
       de.textContent = '扫码后即可列出设备并控制音箱 —— 全程本页完成, 无需命令行';
     }
+    // M11: 账号配置回显提示 (只提示有无, 不回值)
+    const acc = d.account || {};
+    if (acc.username_set) {
+      $('acc-user').value = ''; $('acc-user').placeholder = '账号已配置 ✓ (' + acc.username + ') 输入新值可改';
+    }
+    if (acc.password_set) $('acc-pass').placeholder = '密码已配置 ✓ (留空=不改)';
+    if (acc.dingtalk_set) {
+      $('acc-dthook').value = ''; $('acc-dthook').placeholder = '钉钉已配置 ✓ 输入新值可改';
+    }
+    // M11: watchdog 战况
+    const ka = d.keepalive || {};
+    let ktxt = '守护战况: 巡检每整点 · 保活滚动每 12h';
+    if (ka.last_keepalive_min != null) ktxt += ' · 上次滚动续期 ' + ka.last_keepalive_min + ' 分钟前';
+    if (ka.last_probe_ok === true) ktxt += ' · 探活 ✓';
+    if (ka.last_probe_ok === false) ktxt += ' · 探活 ✗ (自愈链待命)';
+    if (acc.pwd_locked) ktxt += ' · ⚠ L2 账密熔断中 (24h)';
+    $('ka-line').textContent = ktxt;
   } catch (e) { $('auth-state').textContent = '查询失败'; }
 }
 
@@ -682,6 +715,33 @@ async function restartSvc() {
     toast('重启中… 4 秒后本页自动刷新');
     setTimeout(() => location.reload(), 4000);
   } catch (e) { toast('重启指令失败: ' + e.message, 3000); }
+}
+
+/* ============ M11 应急保活 ============ */
+async function saveAccount() {
+  const body = {
+    username: $('acc-user').value.trim(),
+    password: $('acc-pass').value,           // 空=不改 (后端语义)
+    dingtalk_webhook: $('acc-dthook').value.trim(),
+    dingtalk_secret: $('acc-dtsec').value,
+  };
+  if (!body.username && !body.password && !body.dingtalk_webhook && !body.dingtalk_secret
+      && !confirm('全部留空保存 = 清空 username/webhook/secret (密码将保留)。继续?')) return;
+  try {
+    await api('/api/account', { method: 'POST', body: JSON.stringify(body) });
+    toast('应急配置已保存 ✓ (watchdog 下小时巡检生效)');
+    $('acc-pass').value = ''; $('acc-dtsec').value = ''; // 敏感框即清
+    loadAuth();
+  } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+
+async function testDingtalk() {
+  if (!$('acc-dthook').value.trim() && !confirm('webhook 输入框为空 — 用已保存的配置发测试。继续?')) return;
+  toast('推送中…');
+  try {
+    await api('/api/notify/test', { method: 'POST' });
+    toast('钉钉应已收到 ✓ 看一眼手机', 3000);
+  } catch (e) { toast('推送失败: ' + e.message, 3500); }
 }
 
 /* ============ 日志 ============ */

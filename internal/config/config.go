@@ -65,6 +65,16 @@ type Device struct {
 	Hardware string `json:"hardware"` // 型号 (如 S12)
 }
 
+// Account: 小米账号保活配置 (M11, 2026-11-29) —— 全部可空, 空则对应层静默禁用
+// 安全注: password 明文落 config.json (600) 是协议必然 (登录需原文做 MD5);
+// 文件已在 .gitignore 封堵; 所有日志/响应永不回显密码。
+type Account struct {
+	Username        string `json:"username,omitempty"`         // 小米账号 (手机号/邮箱)
+	Password        string `json:"password,omitempty"`         // 登录密码; 空=L2 账密复活跳过
+	DingtalkWebhook string `json:"dingtalk_webhook,omitempty"` // 群自定义机器人 webhook (含 access_token)
+	DingtalkSecret  string `json:"dingtalk_secret,omitempty"`  // 加签密钥 (未开加签可空)
+}
+
 type Config struct {
 	AI     AI     `json:"ai"`
 	Music  Music  `json:"music"`
@@ -79,6 +89,9 @@ type Config struct {
 
 	// M9 BrainLink Phase B (2026-11-28): coco 回调音乐控制 API 的门禁
 	APIToken string `json:"api_token,omitempty"` // /api/v1/* 校验 X-Api-Token; 空=该组 API 一律 401
+
+	// M11 账号保活工程 (2026-11-29): L2 账密复活 + L3 钉钉报警的材料
+	Account Account `json:"account"`
 }
 
 // 默认值与旧栈 setting.json 口令表对齐 (引擎内置兜底; config.json 可覆盖)
