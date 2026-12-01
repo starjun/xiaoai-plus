@@ -9,9 +9,11 @@
   :root {
     --bg: #f7f7f8; --card: #fff; --ink: #18181b; --sub: #71717a;
     --accent: #ff6900; --accent-weak: #fff3ea;
-    --ok: #16a34a; --err: #dc2626; --line: #e4e4e7; --line-2: #f0f0f2;
+    --ok: #16a34a; --ok-weak: #f0fdf4; --err: #dc2626; --line: #e4e4e7; --line-2: #f0f0f2;
     --radius: 12px; --mono: ui-monospace, "SF Mono", Menlo, monospace;
   }
+  #ai-mode-seg button.on { background: var(--accent); color: #fff; font-weight: 700; border-color: var(--accent); }
+  #ai-mode-seg button.on::after { content: " ✓"; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { -webkit-text-size-adjust: 100%; }
   body {
@@ -469,8 +471,9 @@
 
   <div class="card">
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
-    <div style="margin-top:2px"><label class="fl">对话模式</label>
-      <span class="seg" id="ai-mode-seg">
+    <div style="margin-top:2px"><label class="fl">对话模式
+        <span class="pill" id="ai-mode-now" style="margin-left:8px;background:var(--ok-weak);color:var(--ok);font-weight:700">–</span></label>
+      <span class="seg" id="ai-mode-seg" style="margin-top:6px">
         <button data-m="qwenpaw" onclick="aiModeSet('qwenpaw')">QwenPaw Agent 回话</button>
         <button data-m="direct" onclick="aiModeSet('direct')">原生 AI API 直调</button>
       </span>
@@ -594,7 +597,8 @@ async function loadStatus() {
     $('ft-online').textContent = on ? '音箱在线' : '音箱离线/未知';
     $('ft-dot').className = 'dot ' + (on ? 'on' : 'off');
     $('dot-dev').className = 'dot ' + (on ? 'on' : 'off');
-    if (curView === 'ai') { $('ai-pill').textContent = s.ai_model || '–'; aiRouteFill(s); }
+    s_model = s.ai_model || '';
+    if (curView === 'ai') { $('ai-pill').textContent = s.ai_model || '–'; aiRouteFill(s); aiModeSet(AiMode); }
   } catch (e) { console.warn(e); }
 }
 
@@ -992,7 +996,17 @@ function aiModeSet(m) {
   document.querySelectorAll('#ai-mode-seg button').forEach(b =>
     b.classList.toggle('on', b.dataset.m === m));
   $('ai-console-wrap').style.display = m === 'qwenpaw' ? '' : 'none';
+  const now = $('ai-mode-now');
+  if (m === 'qwenpaw') {
+    now.textContent = '当前生效: QwenPaw Agent 回话';
+    now.style.background = 'var(--ok-weak)'; now.style.color = 'var(--ok)';
+  } else {
+    const mdl = aiModelVal('ai-model') || s_model || 'API';
+    now.textContent = '当前生效: 原生 API 直调 · ' + mdl;
+    now.style.background = '#eff6ff'; now.style.color = '#1d4ed8';
+  }
 }
+let s_model = ''; // loadStatus 5s 刷的模型名, direct 模式 pill 显示用
 $('aipick-sw').addEventListener('change', aipickSave);   // 开关拨动即存 (M14)
 /* M14: AI 选歌开关 (music.ai_pick, 缺省视为开) */
 async function aipickLoad() {
