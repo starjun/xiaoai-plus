@@ -143,6 +143,8 @@ func main() {
 		filepath.Join(filepath.Dir(config.Path()), "state", "player.json")) // B案: 快照路径
 	// M13: 搜索白名单热生效 — music.sources (含 music-api 启停 soda 联动) 即改即用, 无需重启
 	pl.SourcesFn = func() []string { return state.Cfg().Music.Sources }
+	// M14: AI 选歌开关热生效 — music.ai_pick=false 时点歌走代码评分器 (面板可切)
+	pl.SetAIPickFn(func() bool { return state.Cfg().Music.AIPickOn() })
 	go func() {
 		mux := pl.Mux()
 		// M7: 管理后台与流服务同进程同端口 (单入口: :18092 /admin /api/* /stream)

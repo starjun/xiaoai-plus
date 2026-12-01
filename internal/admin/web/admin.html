@@ -423,6 +423,27 @@
   </div>
 
   <div class="card">
+    <h2>AI 选歌 <span class="r hint">M14 · 开 = 模型挑 / 关 = 代码评分</span></h2>
+    <div class="row">
+      <div style="flex:1"><b>启用 AI 选歌</b>
+        <span class="hint" style="display:block" id="aipick-state">加载中…</span></div>
+      <label class="switch"><input type="checkbox" id="aipick-sw"><i></i></label>
+    </div>
+    <p class="hint" style="margin:12px 0 4px">搜索候选过卫生清洗后取前 20 条 — 开: 选歌模型按歌名/歌手/时长挑最贴切的一首; 关: 用下方默认代码评分器算总分取 top1。AI 不可达时永远回落代码评分, 放歌优先于选得准。</p>
+    <table class="wtab"><thead><tr><th style="width:52%">默认代码算分 (只读)</th><th class="mono">分值</th></tr></thead><tbody>
+      <tr><td>歌名 = 关键词 (精确)</td><td class="mono">+400</td></tr>
+      <tr><td>歌名以关键词开头</td><td class="mono">+300</td></tr>
+      <tr><td>歌名包含关键词 / 关键词反向含歌名</td><td class="mono">+200</td></tr>
+      <tr><td>歌手 = 口令歌手 (精确 / 开头 / 包含)</td><td class="mono">+1000 / +800 / +600</td></tr>
+      <tr><td>未指定歌手 · 知名歌手名单命中</td><td class="mono">+200</td></tr>
+      <tr><td>时长 &lt; 30s 试听碎片 / 时长未知</td><td class="mono">−300 / −100</td></tr>
+      <tr><td>歌名含 女声版/DJ版/cover/翻唱/live/feat</td><td class="mono">−1500</td></tr>
+      <tr><td>专辑名含 翻唱/致敬/再次寻找 类标签</td><td class="mono">−800</td></tr>
+    </tbody></table>
+    <p class="hint" style="margin-top:6px">候选按总分降序, top1 即播 — 评分口径源码 internal/router/scoring.go, 此表常驻不可关闭。</p>
+  </div>
+
+  <div class="card">
     <h2>音乐日志 <span class="r hint">开播 · 拉流 · 口令</span></h2>
     <pre class="log" id="mlog">…</pre>
   </div>
@@ -436,6 +457,15 @@
 
   <div class="card">
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
+    <div style="margin-top:2px"><label class="fl">对话模式</label>
+      <span class="seg" id="ai-mode-seg">
+        <button data-m="qwenpaw" onclick="aiModeSet('qwenpaw')">QwenPaw Agent 回话</button>
+        <button data-m="direct" onclick="aiModeSet('direct')">原生 AI API 直调</button>
+      </span>
+      <p class="hint" style="margin-top:7px" id="ai-mode-tip">Agent 回话: 提问转发本机 QwenPaw (带工具/记忆/技能), 不可达自动降级 API 直调; 直调: 提问直接发下方 API 配置。</p>
+    </div>
+    <div style="margin-top:12px" id="ai-console-wrap"><label class="fl">Console 地址 <span class="hint">(Agent 回话模式专用)</span></label>
+      <input class="txt" id="ai-console" placeholder="http://127.0.0.1:8088"></div>
     <div><label class="fl">API 地址 (OpenAI 兼容 base_url)</label>
       <input class="txt" id="ai-base" placeholder="https://api.deepseek.com/v1"></div>
     <div class="grid2" style="margin-top:12px">
@@ -524,7 +554,7 @@ function musicTab(t) {
   document.querySelectorAll('[data-mtab]').forEach(d =>
     d.hidden = d.dataset.mtab !== t);
   if (t === 'play') { loadNow(); mhistLoad(); }
-  else { wdLoad(); srcRender(); }
+  else { wdLoad(); srcRender(); aipickLoad(); }
 }
 window.addEventListener('hashchange', route);
 
@@ -885,6 +915,8 @@ async function aiCfgLoad() {
     $('ai-kw').value = scn ? (scn.ai_keywords || []).join(', ') : '';
     $('ai-prompt').value = c.ai?.prompt || '';
     $('ai-pill').textContent = s.ai_model || '–';
+    aiModeSet(c.ai?.mode === 'qwenpaw' ? 'qwenpaw' : 'direct');
+    $('ai-console').value = c.ai?.console_url || '';
   } catch (e) { toast('AI 配置读取失败: ' + e.message, 2500); }
 }
 /* M14: 小眼睛 — 明文拉取已保存的 key (用户拍板 ai key 可明文显示) */
@@ -916,12 +948,45 @@ async function saveAI() {
     if (key) c.ai.api_key = key;
     else delete c.ai.api_key;                  // 空 → 后端保留旧值
     c.ai.prompt = $('ai-prompt').value;
+    c.ai.mode = AiMode;                        // M14: 对话模式 qwenpaw|direct
+    c.ai.console_url = $('ai-console').value.trim();
     const kws = $('ai-kw').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
     const scn = (c.scenarios || []).find(s => s.name === c.active_scenario);
     if (scn) scn.ai_keywords = kws;
     await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
     toast('AI 配置已保存 ✓'); aiEyeHide(); aiCfgLoad(); loadStatus();
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+
+/* M14: 对话模式 segment 状态机 */
+let AiMode = 'direct';
+function aiModeSet(m) {
+  AiMode = m;
+  document.querySelectorAll('#ai-mode-seg button').forEach(b =>
+    b.classList.toggle('on', b.dataset.m === m));
+  $('ai-console-wrap').style.display = m === 'qwenpaw' ? '' : 'none';
+}
+$('aipick-sw').addEventListener('change', aipickSave);   // 开关拨动即存 (M14)
+/* M14: AI 选歌开关 (music.ai_pick, 缺省视为开) */
+async function aipickLoad() {
+  try {
+    const c = await api('/api/config');
+    const on = c.music?.ai_pick === undefined ? true : !!c.music.ai_pick;
+    $('aipick-sw').checked = on;
+    $('aipick-state').textContent = on
+      ? '选歌模型 ' + (c.ai?.pick_model || c.ai?.model || '–') + ' 从候选挑最贴切'
+      : '代码评分器算总分取 top1 (评分表见下)';
+  } catch (e) { $('aipick-state').textContent = '读取失败: ' + e.message; }
+}
+async function aipickSave() {
+  try {
+    const c = await api('/api/config');       // 全量透传, 只改一个键
+    c.music = c.music || {};
+    c.music.ai_pick = $('aipick-sw').checked;
+    await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
+    toast(($('aipick-sw').checked ? 'AI 选歌已开' : 'AI 选歌已关 · 走代码评分') + ' ✓ 即时生效');
+    aipickLoad();
+  } catch (e) { toast('保存失败: ' + e.message, 3200); aipickLoad(); }
 }
 
 /* ================= 轮询 ================= */

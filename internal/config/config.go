@@ -52,7 +52,13 @@ type Music struct {
 	Sources    []string          `json:"sources"`     // 白名单源
 	WordDict   map[string]string `json:"word_dict"`   // 口令 → opvalue
 	MatchOrder []string          `json:"match_order"` // 匹配顺序
+	// M14 (2026-12-01): AI 选歌开关。nil 或 true = AI 从候选挑 (M10 现状, 推荐);
+	// 显式 false = 默认代码评分器 (router.Rank 口算式) 选 top1。
+	AIPick *bool `json:"ai_pick,omitempty"`
 }
+
+// AIPickOn: 未配置视为开 (历史行为兼容); 显式 false 才走代码评分器。
+func (m Music) AIPickOn() bool { return m.AIPick == nil || *m.AIPick }
 
 type Stream struct {
 	Host string `json:"host"` // 音箱回连地址

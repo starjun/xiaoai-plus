@@ -42,12 +42,24 @@ type Player struct {
 	stopCh   chan struct{}
 	stopped  func() // 播放停止回调(触发台)
 	snapPath string // B案: 队列快照路径 (空=不持久化)
+	aiPickOn func() bool // M14: AI 选歌开关热读; nil=开 (Music.AIPick 默认开)
 
 	SourcesFn func() []string // M13: 搜索白名单解析 (main 注入 State 快照闭包; nil=默认源)
 }
 
 func New(dev *mina.Device, c *mina.Client, cfg StreamConfig, llm *provider.Client, snapPath string) *Player {
 	return &Player{dev: dev, minaCl: c, cfg: cfg, llm: llm, loop: "all", stopCh: make(chan struct{}), snapPath: snapPath}
+}
+
+// SetAIPickFn: M14 — 注入 AI 选歌开关热读闭包 (nil/未注入 = 开, 保守默认走 AI)。
+func (p *Player) SetAIPickFn(fn func() bool) { p.aiPickOn = fn }
+
+// aipickEnabled: nil 闭包视为开 (与 config.Music.AIPickOn 同语义)
+func (p *Player) aipickEnabled() bool {
+	if p.aiPickOn == nil {
+		return true
+	}
+	return p.aiPickOn()
 }
 
 // Mux: 本地流服务 (/stream 反代 + /silence.mp3)
@@ -453,7 +465,19 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 		}
 		return p.PlayList(ctx, top, "category:"+kw)
 	}
-	// 具体歌: AI 选曲, 失败兜底平台原始序
+	// 具体歌: M14 双路线 — AI 选歌开 = LLM 从候选挑 (M10 现状, 失败兜底平台原始序);
+	// AI 选歌关 = 默认代码评分器 router.Rank 选 top1 (评分表见管理页「AI 选歌」卡)。
+	if !p.aipickEnabled() {
+		songKw, artist := splitArtistKw(kw, clean)
+		ranked := router.Rank(clean, songKw, artist)
+		if len(ranked) == 0 {
+			ranked = []router.RankedSong{{Song: clean[0]}} // 理论不可达: Rank 保序返回
+		}
+		picked := ranked[0].Song
+		log.Printf("  [选歌][代码评分] top1: %s - %s (%s, %d分) | kw=%q ar=%q | 候选 %d 条",
+			picked.Name, picked.Artist, picked.Source, ranked[0].Score, songKw, artist, len(clean))
+		return p.PlayList(ctx, []music.Song{picked}, "top1:"+kw)
+	}
 	picked := clean[0]
 	t0 := time.Now()
 	if p.llm != nil {
@@ -480,6 +504,35 @@ func (p *Player) PlayOnlineKeyword(ctx context.Context, kw string) error {
 		log.Printf("  [选歌] 无 LLM 客户端 → 平台原始序 #1: %s - %s", clean[0].Name, clean[0].Artist)
 	}
 	return p.PlayList(ctx, []music.Song{picked}, "top1:"+kw)
+}
+
+// splitArtistKw: "周杰伦的晴天"/"周杰伦 晴天" → (歌名, 歌手)。歌手串必须真的出现在
+// 搜索结果歌手列才认 (防误拆); 拆不出 → (原串, "")。3e1d5fd 引入, M10 曾退役,
+// M14 复活: 供「AI 选歌关 = 代码评分」路线喂 (kw, ar) 双参。
+func splitArtistKw(kw string, songs []music.Song) (string, string) {
+	sep, sepLen := "", 0
+	if i := strings.Index(kw, "的"); i > 0 {
+		sep, sepLen = "的", len("的")
+	} else if i := strings.Index(kw, " "); i > 0 {
+		sep, sepLen = " ", 1
+	}
+	if sep == "" {
+		return kw, ""
+	}
+	i := strings.Index(kw, sep)
+	left := strings.TrimSpace(kw[:i])
+	right := strings.TrimSpace(kw[i+sepLen:])
+	lr, rr := []rune(left), []rune(right)
+	// 歌手 2~6 字, 歌名侧 2~12 字
+	if len(lr) < 2 || len(lr) > 6 || len(rr) < 2 || len(rr) > 12 {
+		return kw, ""
+	}
+	for _, s := range songs {
+		if strings.Contains(s.Artist, left) {
+			return right, left
+		}
+	}
+	return kw, ""
 }
 
 // qualityGate: 数据卫生清洗 —— 2026-11-29 M12.2 提升到 music 包公共层
