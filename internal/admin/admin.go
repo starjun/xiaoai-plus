@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -66,6 +67,7 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/admin", pageHandler)
 	mux.HandleFunc("/admin/", pageHandler)
 	mux.HandleFunc("/api/status", apiStatus(st, deps))
+	mux.HandleFunc("/api/ai/models", apiAIModels(st))
 	mux.HandleFunc("/api/config", apiConfig(st))
 	mux.HandleFunc("/api/services", apiServices(st))
 	mux.HandleFunc("/api/scenarios", apiScenarios(st))
@@ -107,6 +109,9 @@ type statusResp struct {
 	AIKeyState string          `json:"ai_key_state"`
 	AIModel    string          `json:"ai_model"`
 	LogicalOK  bool            `json:"logical_ok"`
+	AIRoute    string          `json:"ai_route"`     // M14.3: 最近一轮实际链路 qwenpaw|direct|""(未跑)
+	AIRouteAgo int64           `json:"ai_route_ago"` // 那一轮距今秒数
+	AIRouteLet string          `json:"ai_route_note"` // direct 时附注 (降级原因等)
 }
 
 func apiStatus(st *State, deps Deps) http.HandlerFunc {
@@ -130,7 +135,54 @@ func apiStatus(st *State, deps Deps) http.HandlerFunc {
 			resp.Online = deps.Online()
 			resp.LogicalOK = true
 		}
+		if route, at, note := st.AIRoute(); route != "" {
+			resp.AIRoute = route
+			resp.AIRouteAgo = int64(time.Since(at).Seconds())
+			resp.AIRouteLet = note
+		}
 		writeJSON(w, resp)
+	}
+}
+
+// apiAIModels: M14.3 — 用当前 ai 段配置代理 GET {base_url}/models (OpenAI 兼容),
+// 供面板「对话模型/选歌模型」datalist 下拉。key 留在后端, 不下发。
+func apiAIModels(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := st.Cfg()
+		base := strings.TrimRight(c.AI.BaseURL, "/")
+		if base == "" || c.AI.APIKey == "" {
+			writeJSON(w, map[string]any{"models": []string{}, "error": "base_url/ api key 未配置"})
+			return
+		}
+		creq, err := http.NewRequestWithContext(r.Context(), "GET", base+"/models", nil)
+		if err != nil {
+			writeJSON(w, map[string]any{"models": []string{}, "error": err.Error()})
+			return
+		}
+		creq.Header.Set("Authorization", "Bearer "+c.AI.APIKey)
+		cresp, err := (&http.Client{Timeout: 6 * time.Second}).Do(creq)
+		if err != nil {
+			writeJSON(w, map[string]any{"models": []string{}, "error": "网关不可达: " + err.Error()})
+			return
+		}
+		defer cresp.Body.Close()
+		var payload struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(cresp.Body).Decode(&payload); err != nil {
+			writeJSON(w, map[string]any{"models": []string{}, "error": "网关响应非标准格式: " + err.Error()})
+			return
+		}
+		ids := make([]string, 0, len(payload.Data))
+		for _, m := range payload.Data {
+			if m.ID != "" {
+				ids = append(ids, m.ID)
+			}
+		}
+		sort.Strings(ids)
+		writeJSON(w, map[string]any{"models": ids, "error": ""})
 	}
 }
 

@@ -209,7 +209,7 @@ func main() {
 					return
 				}
 				state.HitAI()
-				go aiChat(ctx, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm, state.Cfg().AI)
+				go aiChat(ctx, state, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm, state.Cfg().AI)
 				return
 			}
 			// [patch 2026-11-28 笑看风云案-三案] 裸词兜底: 小爱 NLU 有时吞掉口令词、
@@ -384,7 +384,7 @@ func tableFrom(c config.Config) string {
 }
 
 // aiChat: M4 AI 链 (M9 起 qwenpaw 模式走 BrainLink) —— 掐原生回答 → (earcon 报幕) → agent/LLM → TTS 播报
-func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mina.Device, kw, userQ string, cf config.Confirm, ai config.AI) {
+func aiChat(ctx context.Context, st *admin.State, aiCl *provider.Client, cl *mina.Client, dev *mina.Device, kw, userQ string, cf config.Confirm, ai config.AI) {
 	if userQ == "" {
 		return
 	}
@@ -407,9 +407,13 @@ func aiChat(ctx context.Context, aiCl *provider.Client, cl *mina.Client, dev *mi
 		if err != nil { // 降级铁律: console 不可达/超时 → 直调 LLM 兜底, 服务永不哑
 			log.Printf("[AI] brainlink 失败(%0.1fs): %v — 降级直调 LLM", time.Since(t0).Seconds(), err)
 			answer, err = aiCl.Chat(ctx, userQ)
+			st.SetAIRoute("direct", "降级: brainlink 失败") // M14.3 面板状态打点
+		} else {
+			st.SetAIRoute("qwenpaw", "")
 		}
 	} else {
 		answer, err = aiCl.Chat(ctx, userQ)
+		st.SetAIRoute("direct", "") // M14.3 面板状态打点
 	}
 	if err != nil {
 		log.Printf("[AI] LLM 失败(%.1fs): %v", time.Since(t0).Seconds(), err)

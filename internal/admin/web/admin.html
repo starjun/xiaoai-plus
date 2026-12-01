@@ -432,6 +432,11 @@
         <span class="hint" style="display:block" id="aipick-state">加载中…</span></div>
       <label class="switch"><input type="checkbox" id="aipick-sw"><i></i></label>
     </div>
+    <div class="row" style="margin-top:12px">
+      <div style="flex:1"><label class="fl">选歌模型 <span class="hint">(可下拉选; 空格 = 跟随对话模型, 清空保存即恢复跟随)</span></label>
+        <input class="txt" id="aipicke-model" list="ai-models-dl" placeholder="GLM-5.3-Flash"></div>
+      <button class="btn sm" style="align-self:flex-end" onclick="pickModelSave()">保存</button>
+    </div>
     <p class="hint" style="margin:12px 0 4px">搜索候选过卫生清洗后取前 20 条 — 开: 选歌模型按歌名/歌手/时长挑最贴切的一首; 关: 用下方默认代码评分器算总分取 top1。AI 不可达时永远回落代码评分, 放歌优先于选得准。</p>
     <table class="wtab"><thead><tr><th style="width:52%">默认代码算分 (只读)</th><th class="mono">分值</th></tr></thead><tbody>
       <tr><td>歌名 = 关键词 (精确)</td><td class="mono">+400</td></tr>
@@ -457,6 +462,7 @@
 <!-- ================= AI 服务 ================= -->
 <section data-view="ai" hidden>
   <div class="pagehead"><h1>AI 服务</h1><p>BrainLink · GLM 配置 · 对话日志</p></div>
+  <datalist id="ai-models-dl"></datalist>
 
   <div class="card">
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
@@ -465,7 +471,8 @@
         <button data-m="qwenpaw" onclick="aiModeSet('qwenpaw')">QwenPaw Agent 回话</button>
         <button data-m="direct" onclick="aiModeSet('direct')">原生 AI API 直调</button>
       </span>
-      <p class="hint" style="margin-top:7px" id="ai-mode-tip">Agent 回话: 提问转发本机 QwenPaw (带工具/记忆/技能), 不可达自动降级 API 直调; 直调: 提问直接发下方 API 配置。</p>
+      <p class="hint" style="margin-top:7px"><span class="pill" id="ai-route-pill" style="background:var(--line-2);color:var(--sub)">启动后未对话</span>
+        <span id="ai-route-note" style="margin-left:6px">Agent 回话: 提问转发本机 QwenPaw (带工具/记忆/技能), 不可达自动降级 API 直调; 直调: 提问直接发下方 API 配置。</span></p>
     </div>
     <div style="margin-top:12px" id="ai-console-wrap"><label class="fl">Console 地址 <span class="hint">(Agent 回话模式专用)</span></label>
       <input class="txt" id="ai-console" placeholder="http://127.0.0.1:8088"></div>
@@ -476,7 +483,7 @@
         <button class="btn ghost sm" type="button" onclick="aiEye()" id="ai-eye-btn" title="查看已保存的 key 明文" style="padding:1px 7px;font-size:12px">👁</button>
         <span class="hint" id="ai-eye-state"></span></label>
         <input class="txt" id="ai-key" type="password" placeholder="留空 = 保留已保存的 key"></div>
-      <div><label class="fl">模型</label><input class="txt" id="ai-model" placeholder="deepseek-chat"></div>
+      <div><label class="fl">模型</label><input class="txt" id="ai-model" list="ai-models-dl" placeholder="deepseek-chat"></div>
     </div>
     <div style="margin-top:12px"><label class="fl">触发词 <span class="hint">(逗号分隔, 说这些词开头才进 AI)</span></label>
       <input class="txt" id="ai-kw" placeholder="AI, 智能体"></div>
@@ -579,7 +586,7 @@ async function loadStatus() {
     $('ft-online').textContent = on ? '音箱在线' : '音箱离线/未知';
     $('ft-dot').className = 'dot ' + (on ? 'on' : 'off');
     $('dot-dev').className = 'dot ' + (on ? 'on' : 'off');
-    if (curView === 'ai') $('ai-pill').textContent = s.ai_model || '–';
+    if (curView === 'ai') { $('ai-pill').textContent = s.ai_model || '–'; aiRouteFill(s); }
   } catch (e) { console.warn(e); }
 }
 
@@ -926,6 +933,7 @@ async function aiCfgLoad() {
     $('ai-prompt').value = c.ai?.prompt || '';
     $('ai-pill').textContent = s.ai_model || '–';
     aiModeSet(c.ai?.mode === 'qwenpaw' ? 'qwenpaw' : 'direct');
+    aiModelsLoad();
     $('ai-console').value = c.ai?.console_url || '';
   } catch (e) { toast('AI 配置读取失败: ' + e.message, 2500); }
 }
@@ -983,10 +991,48 @@ async function aipickLoad() {
     const c = await api('/api/config');
     const on = c.music?.ai_pick === undefined ? true : !!c.music.ai_pick;
     $('aipick-sw').checked = on;
+    $('aipicke-model').value = c.ai?.pick_model || '';
     $('aipick-state').textContent = on
-      ? '选歌模型 ' + (c.ai?.pick_model || c.ai?.model || '–') + ' 从候选挑最贴切'
+      ? '选歌模型 ' + (c.ai?.pick_model || '跟随对话 ' + (c.ai?.model || '–')) + ' 从候选挑最贴切'
       : '代码评分器算总分取 top1 (评分表见下)';
   } catch (e) { $('aipick-state').textContent = '读取失败: ' + e.message; }
+}
+/* M14.3: 拉网关模型清单填 datalist (对话模型/选歌模型共用; 失败静默保留手输) */
+async function aiModelsLoad() {
+  try {
+    const d = await api('/api/ai/models');
+    if (d.models?.length) {
+      $('ai-models-dl').innerHTML = d.models.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
+    }
+  } catch (_) {} // 网关不支持 /models 时无下拉, 手输不受影响
+}
+/* M14.3: 选歌模型保存 (空=清除跟随对话模型) */
+async function pickModelSave() {
+  try {
+    const c = await api('/api/config');
+    c.ai = c.ai || {};
+    const v = $('aipicke-model').value.trim();
+    if (v) c.ai.pick_model = v; else delete c.ai.pick_model;
+    await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
+    toast(v ? '选歌模型已存: ' + v : '选歌模型已清空 · 跟随对话模型 ✓'); aipickLoad();
+  } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+/* M14.3: 最近一轮实际链路状态 (loadStatus 5s 顺带刷, 只在 AI 视图填) */
+function aiRouteFill(s) {
+  const pill = $('ai-route-pill'), note = $('ai-route-note');
+  const tip = 'Agent 回话: 提问转发本机 QwenPaw (带工具/记忆/技能), 不可达自动降级 API 直调; 直调: 提问直接发下方 API 配置。';
+  if (!s.ai_route) { pill.textContent = '启动后未对话'; pill.style.background = 'var(--line-2)'; pill.style.color = 'var(--sub)'; note.textContent = tip; return; }
+  const ago = s.ai_route_ago < 90 ? s.ai_route_ago + 's 前' : Math.floor(s.ai_route_ago/60) + 'm 前';
+  if (s.ai_route === 'qwenpaw') {
+    pill.textContent = '最近一轮 · Agent 回话 · ' + ago;
+    pill.style.background = '#f0fdf4'; pill.style.color = 'var(--ok)';
+  } else {
+    const why = s.ai_route_note ? ' · ' + s.ai_route_note : '';
+    pill.textContent = '最近一轮 · API 直调' + why + ' · ' + ago;
+    pill.style.background = s.ai_route_note ? '#fffbeb' : '#eff6ff';
+    pill.style.color = s.ai_route_note ? '#b45309' : '#1d4ed8';
+  }
+  note.textContent = '';
 }
 async function aipickSave() {
   try {

@@ -33,6 +33,11 @@ type State struct {
 	aiHits    int64
 	misses    int64
 	rejected  int64
+
+	// M14.3: 最近一轮 AI 对话实际链路 (qwenpaw|direct), 供面板「对话状态」展示
+	lastRoute    string    // "qwenpaw"|"direct"|""(尚未跑过)
+	lastRouteAt  time.Time // 那一轮的开始时间
+	lastRouteLet string    // direct 附注: "降级: brainlink失败" (qwenpaw 空串)
 }
 
 // NewState: 初始装配 (engine 构建逻辑与 main 原路径一致)
@@ -124,6 +129,26 @@ func (s *State) Stats() Stats {
 		Misses:    atomic.LoadInt64(&s.misses),
 		Rejected:  atomic.LoadInt64(&s.rejected),
 	}
+}
+
+// ---- M14.3: AI 对话链路运行态 (配置走哪个模式 ≠ 实际走哪条道: qwenpaw 失败会降级 direct) ----
+
+// SetAIRoute: aiChat 每轮结算时打点; let 参数=direct 时附注 ("降级: brainlink失败" 或空=模式直配)
+func (s *State) SetAIRoute(route, note string) {
+	s.mu.Lock()
+	s.lastRoute, s.lastRouteLet = route, note
+	s.lastRouteAt = time.Now()
+	s.mu.Unlock()
+}
+
+// AIRoute: (链路, 时刻, 附注); route 空 = 服务启动后尚未对话过
+func (s *State) AIRoute() (string, time.Time, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.lastRoute == "" {
+		return "", time.Time{}, ""
+	}
+	return s.lastRoute, s.lastRouteAt, s.lastRouteLet
 }
 
 func (s *State) StartedAt() time.Time { return s.started }
