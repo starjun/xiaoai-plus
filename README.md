@@ -1,81 +1,229 @@
 # xiaoai-plus
 
-**小米（小爱）音箱一体化 AI 化改造栈** —— Go 单二进制替代 xiaogpt + xiaomusic 双栈：云端轮听语音→口令引擎→（多源音乐搜索推流 | AI 对话 TTS），自带 Web 管理台，全配置热生效。
+**把小爱音箱变成自己的 AI 助手** —— Go 单二进制，无需刷机：小爱轮听你的语音 → 口令引擎接管 → 放歌（多源搜索）或 AI 对话（接你自己的模型），自带网页管理台。
 
-- 纯云端 MiNA 协议，**无需刷机**，全型号小爱音箱可玩（真机 Soundbox S12 验收）
-- 不改音箱、不装 App，拿回对话权：说的每句话由你定义的引擎接管
+对音箱说——
 
-## 特性
+> 「**小爱同学，云音乐晴天**」 → 酷我/咪咕等跨源搜索、AI 挑最贴切的版本播放
+> 「**小爱同学，云音乐粤语歌曲**」 → 20 首粤语歌整单循环
+> 「**小爱同学，AI 今天几号**」 → 你自己的大模型（DeepSeek/GLM…）来答，TTS 播回音箱
+> 「下一首 / 单曲循环 / 关机」 → 队列控制
+> 绑定 agent 模式后还能反控家电、查日程、干私活（懂行的进阶玩法）
 
-**音乐**
-- 多源聚合搜索（酷我/咪咕/QQ/网易云等白名单源，源可增删），跨源去重
-- 音质卫生清洗：试听碎片、翻唱/女声版/DJ 版标签重罚
-- **AI 选歌 / 代码评分双模式**：GLM 从候选挑最贴切，或用能量化解释的评分器（标题+400/歌手+1000/翻唱−1500，面板一览）
-- 类目词整单循环（「粤语歌曲」→ top20 连播），单点歌智能选一首
-- 队列快照持久化，重启断点续播；全部循环/单曲/随机
-- 防哑静音推流兜底（D2 铁律：先推流再放歌，干掉 8 秒哑窗）
+---
 
-**AI 对话**
-- **双模式**：转发本机 QwenPaw agent（带工具/记忆/技能，能反控音箱/查日程/干私活），或直连任意 OpenAI 兼容 API（DeepSeek/GLM/Kimi…）
-- 降级铁律：agent 不可达自动回落 API 直调，服务永不哑
-- 独立选歌模型（可用轻量 Flash 模型省 token）
-- 对话模型支持从网关拉取模型清单下拉选择
-
-**Web 管理台（同进程 :18092/admin，手机可用）**
-- 音乐 / AI 服务开关，PUT 即时热生效
-- 场景口令表图形化管理（触发词、口令、多场景一键切换）
-- AI 配置在线改（base_url / model / prompt / api key 不下发页面）；对话模式当前生效状态 + 最近一轮实际链路（agent 回话 / 降级直调）实时可见
-- 白名单源管理、执行提示音 earcon、ntfy 手机推送、实时日志 tail
-
-**工程**
-- 单二进制零依赖部署（vendor 全量打包，克隆即 build）
-- 配置坏不杀常驻，原子热加载
-- 自注入模式 `-query "云音乐晴天"` 本地验收全链，不经语音
-- launchd 常驻 + 队列快照，重启自愈
-
-## 架构
+## 一 · 它是怎么工作的
 
 ```
-cmd/xiaoai/            全链入口: 轮询→引擎→播放/AI 分发
-internal/mina/         MiNA SDK Go 版: 登录/设备/对话记录/TTS/PlayURL
-internal/music/        多源搜索 + 数据卫生清洗 + 拉直链 防 403
-internal/router/       口令引擎: 完全/模糊匹配、类目词、评分器
-internal/player/       播放状态机 + :18092 流服务 + 队列快照
-internal/provider/     OpenAI 兼容网关客户端 + AI 选歌
-internal/admin/        Web 管理台 (embed 单文件 admin.html)
-assets/silence.mp3     防哑静音
+你说话 → 小爱云端对话记录 ← 本程序每秒轮询比对时间戳（偷听新提问）
+       → 命中口令/AI 触发词
+       → 音乐: 多源搜索 → 清洗(去试听/翻唱) → AI 选歌或代码评分 → 推流 :18092 → 音箱拉流播
+       → AI: LLM 回答 → 小爱 TTS 播报
 ```
 
-## 快速开始
+全程走小米官方云端接口，音箱零改动。
+
+## 二 · 准备清单
+
+| 需要 | 说明 |
+|---|---|
+| 小爱音箱一台 | 任意型号（Soundbox S12 真机验证过），和电脑**同一 WiFi** |
+| 常开电脑一台 | macOS / Linux 均可（Windows 用 WSL2）；建议树莓派/NAS/旧本 |
+| Go ≥ 1.22 | [go.dev/dl](https://go.dev/dl/) 下载安装 |
+| 小米账号 | 建议用**小号**（详见文末风险说明） |
+| AI 的 API Key | 可选；推荐 DeepSeek/智谱 GLM，官网注册即送额度 |
+
+## 三 · 构建项目
 
 ```bash
-git clone <本仓库> && cd xiaoai-plus
-cp config.example.json config.json   # 填 base_url / api_key / 设备信息
-go build ./cmd/xiaoai                 # vendor 全量在库, 无需网络模块
-
-# 一次性自注入验收 (本地全链, 不经语音):
-./xiaoai-plus -query "云音乐晴天"
-./xiaoai-plus -query "AI 你好"
-
-# 常驻:
-./xiaoai-plus                          # 或 launchd / systemd 托管
-open http://<本机IP>:18092/admin       # 管理台
+git clone https://github.com/starjun/xiaoai-plus.git
+cd xiaoai-plus
+go build ./cmd/xiaoai
 ```
 
-配置要点见 `config.example.json` 注释；改 `config.json` 后管理台 PUT 或重启生效，**勿把 config.json 提交进任何仓库**（.gitignore 已挡）。
+- 依赖已在 `vendor/` 全量打包，**无需任何网络模块源**，克隆即可离线构建
+- 构建产物：当前目录的 `xiaoai` 可执行文件
+- 验证：`./xiaoai-plus -h` 能打印参数即成功
 
-## 工作原理
+## 四 · 写配置文件
 
-轮询 `mina.mi.com` 对话记录 API（~1s 一拍，比时间戳），偷听新提问 → 口令/AI 触发词命中 → 掐断小爱原生回答 → 音乐搜索推流 `PlayURL`，或 LLM 生成后 TTS 播报。与 [xiaogpt](https://github.com/yihong0618/xiaogpt) 同思路，差异在一体化（单进程含管理台/播放引擎）与可运维性（自注入验收/队列快照/热配置）。
+```bash
+cp config.example.json config.json
+```
 
-## 注意
+用任意编辑器打开 `config.json`，逐段填写：
 
-- 非官方工具，依赖小米私有接口，风控/封号/接口变更风险自担；建议专属小账号
-- `:18092` 流服务与管理台无鉴权，**只在局域网用，勿暴露公网**
-- soda/汽水源因上游落地下线暂不可用，源白名单自行取舍
+### 1. `ai` 段 —— AI 对话
+```jsonc
+"ai": {
+  "api_key":  "sk-xxxx",              // 你的模型 API Key (面板里也可以后填)
+  "base_url": "https://api.deepseek.com/v1",  // DeepSeek 官方；智谱填 https://open.bigmodel.cn/api/paas/v4
+  "model":    "deepseek-chat",         // 模型名，进入管理台后可下拉选择
+  "keyword":  ["AI"],                  // 语音触发词，说「AI …」后才由你的模型接管
+  "prompt":   "你是运行在小爱音箱上的语音助手，回答简洁…"  // 模型人设
+}
+```
+> Key 申请：DeepSeek 官网 [platform.deepseek.com](https://platform.deepseek.com)；智谱 [open.bigmodel.cn](https://open.bigmodel.cn)。都是注册即送。
+
+### 2. `stream` 段 —— 音箱拉流地址（关键！）
+```jsonc
+"stream": {
+  "host": "192.168.x.x",   // ← 你这台电脑的内网 IP，音箱要能访问到【必填】
+  "port": 18092
+}
+```
+内网 IP 查法：
+- macOS：`ipconfig getifaddr en0`
+- Linux：`hostname -I | awk '{print $1}'`
+
+### 3. `account` 段 —— 先留空
+```jsonc
+"account": {
+  "username": "",   // 可空。密码登录容易触发异地验证码(70016)，推荐下一步面板扫码
+  "password": "",
+  ...               // 钉钉/ntfy 通知先都留空
+}
+```
+
+### 4. `device` 段 —— 先占位，第 5 步拿到真实值再回来填
+```jsonc
+"device": {
+  "did":      "<第 5 步查到后填这里>",
+  "hardware": "<同上>"
+}
+```
+
+### 5. `music` 段 —— 默认即可
+口令表（`word_dict`）已内置 24 条常用口令，想加口令以后在管理台图形化改。
+
+## 五 · 启动并扫码绑定
+
+```bash
+./xiaoai-plus
+```
+
+首次启动 **没有小米凭据，不会崩**，会进入「待绑定」模式。这时：
+
+1. 浏览器打开管理台：`http://<电脑IP>:18092/admin`
+2. **「小米账号」卡 → 点击扫码登录** → 出二维码 → 手机**米家 App 的扫一扫**扫它
+3. 扫码成功后：
+   - 凭据自动落盘（`state/auth.json`），**29 天自动续期**，失效再扫
+   - 管理台设备列表里能看到你的音箱——**记下 `did` 和 `hardware`（型号）两个值**
+4. 把 did / hardware 填回 `config.json` 的 `device` 段 → 重启程序
+
+重启后日志出现「找到目标设备」即绑定完成。
+
+## 六 · 试用
+
+```bash
+# 终端自注入（不经语音，本地验证全链路）:
+./xiaoai-plus -query "云音乐晴天"
+./xiaoai-plus -query "AI 今天几号"
+```
+
+- 音箱放歌 = 全链路通了 🎉
+- 再试语音：对音箱说「**小爱同学，云音乐晴天**」「**小爱同学，AI 你好**」
+- 全部命令见管理台或下表：
+
+| 说什么 | 效果 |
+|---|---|
+| 云音乐 + 歌名 | 搜歌并智能选最贴切版本播放 |
+| 云音乐 + 歌手 + 歌名 | 例「云音乐陈奕迅富士山下」 |
+| 云音乐 + 类目词 | 「粤语歌曲」「经典老歌」→ 20 首整单循环 |
+| 下一首 / 上一首 | 队列切换 |
+| 单曲循环 / 全部循环 / 随机播放 | 循环模式 |
+| 关机 / 暂停 / 停止 | 停止播放 |
+| AI + 任何话 | 转给你的大模型回答 |
+
+## 七 · 设为常驻
+
+<details>
+<summary><b>macOS（launchd）</b></summary>
+
+```bash
+cat > ~/Library/LaunchAgents/com.xiaoai.plus.plist << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.xiaoai.plus</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/你的用户名/xiaoai-plus/xiaoai</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/你的用户名/xiaoai-plus</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/你的用户名/Library/Logs/xiaoai-plus.log</string>
+  <key>StandardErrorPath</key><string>/Users/你的用户名/Library/Logs/xiaoai-plus.log</string>
+</dict></plist>
+EOF
+launchctl load ~/Library/LaunchAgents/com.xiaoai.plus.plist
+```
+</details>
+
+<details>
+<summary><b>Linux（systemd）</b></summary>
+
+```bash
+sudo tee /etc/systemd/system/xiaoai-plus.service << 'EOF'
+[Unit]
+Description=xiaoai-plus
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/xiaoai-plus
+ExecStart=/opt/xiaoai-plus/xiaoai
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable --now xiaoai-plus
+```
+</details>
+
+## 八 · 管理台（http://电脑IP:18092/admin）
+
+| 卡片 | 能干嘛 |
+|---|---|
+| 服务开关 | 音乐 / AI 总闸，改完即时生效 |
+| 场景口令 | 口令表图形化增删改，多场景一键切换（不同人设不同触发词） |
+| AI 配置 | base_url / 模型（**下拉拉取网关模型清单**）/ prompt 在线改；对话模式选「QwenPaw agent 回话」可转发给本机 agent |
+| 对话模式状态 | 当前生效模式 + 最近一轮实际链路（agent 降级直调一眼识破） |
+| AI 选歌 | 开 = 模型挑 / 关 = 代码评分器整分对比（评分表全公开透明） |
+| 小米账号 | 扫码、密码兜底、token 剩余天数 |
+| 通知 | ntfy / 钉钉 webhook 推送到手机 |
+| 日志 | 实时 tail，谁触发了什么一目了然 |
+
+## 九 · 常见问题
+
+**Q1：启动报 `config.device 未配置`**
+按第五步：先跑起来 → 管理台扫码 → 设备列表拿 did/hardware → 填 `config.json` → 重启。
+
+**Q2：点了歌音箱没声音 / 日志出现 403**
+`stream.host` 必须是**音箱能访问到的电脑内网 IP**（不能填 127.0.0.1！）；检查电脑防火墙放行 18092 端口。
+
+**Q3：说「AI」没反应**
+① 确认管理台「服务开关」里 AI 是开的；② `ai.keyword` 触发词里加过你实际喊的词（默认是 `AI`）；③ 小爱对话记录里有你的话（管理台日志可见捕获行）才证明轮询正常。
+
+**Q4：扫码成功过两天又失效**
+凭据 29 天自动续期，偶发风控会掉线 → 管理台「小米账号」卡再扫一次即可。**不要频繁换 IP 登录**，容易触发风控。
+
+**Q5：密码登录报 70016**
+异地登录触发验证码，换扫码方式（第五步），或用常驻机器所在网络登录。
+
+**Q6：支持 Windows 吗？**
+程序本身纯 Go 跨平台，但建议跑在 WSL2 / 家里的 Mac / Linux 服务器/NAS——它需要**7×24 开机**才有意义。
+
+## 十 · 风险与注意事项（务必读）
+
+1. **非小米官方工具**，走私有云端接口——有风控/封号/接口变更的可能，所以建议**注册小号**专门给它用
+2. 管理台和流服务 (`:18092`) **无鉴权**，只在局域网使用，**绝对不要端口映射到公网**
+3. `config.json` 内含你的 API Key 与小米凭据，`.gitignore` 已自动排除，**永远不要提交到任何仓库**
+4. 频繁口令请求（每秒 1 次轮询）目前实测正常，但请知悉这是非常规用法
 
 ## 致谢
 
-- [yihong0618/xiaogpt](https://github.com/yihong0618/xiaogpt) —— 云端轮听思路先行者
-- [hanxi/xiaomusic](https://github.com/hanxi/xiaomusic) —— 小爱音箱播歌实践
-- MiNA 协议逆向社区
+- [yihong0618/xiaogpt](https://github.com/yihong0618/xiaogpt) —— 云端轮听思路的先行者
+- [hanxi/xiaomusic](https://github.com/hanxi/xiaomusic) —— 小爱音箱播歌实践参考
+- MiNA 协议相关社区的逆向工作
