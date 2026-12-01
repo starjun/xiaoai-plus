@@ -1,78 +1,81 @@
 # xiaoai-plus
 
-小爱音箱一体化服务（Go 单二进制, 替代 xiaomusic+xiaogpt 双栈）: 轮询 → 口令/路由 → (音乐搜索评分推流 | AI 对话 TTS) → launchd 常驻。
+**小米（小爱）音箱一体化 AI 化改造栈** —— Go 单二进制替代 xiaogpt + xiaomusic 双栈：云端轮听语音→口令引擎→（多源音乐搜索推流 | AI 对话 TTS），自带 Web 管理台，全配置热生效。
 
-## 状态: M0-M5 完成 · M6 shadow 双跑计时中 (2026-11-28 14:53 起算)
+- 纯云端 MiNA 协议，**无需刷机**，全型号小爱音箱可玩（真机 Soundbox S12 验收）
+- 不改音箱、不装 App，拿回对话权：说的每句话由你定义的引擎接管
 
-**验收基准: tests/fixtures/acceptance-m0.md（M1 真机验收 + M2-M6 验收记录都在里面）**
+## 特性
 
-## 架构（与 milestones M0-M6 对应）
+**音乐**
+- 多源聚合搜索（酷我/咪咕/QQ/网易云等白名单源，源可增删），跨源去重
+- 音质卫生清洗：试听碎片、翻唱/女声版/DJ 版标签重罚
+- **AI 选歌 / 代码评分双模式**：GLM 从候选挑最贴切，或用能量化解释的评分器（标题+400/歌手+1000/翻唱−1500，面板一览）
+- 类目词整单循环（「粤语歌曲」→ top20 连播），单点歌智能选一首
+- 队列快照持久化，重启断点续播；全部循环/单曲/随机
+- 防哑静音推流兜底（D2 铁律：先推流再放歌，干掉 8 秒哑窗）
+
+**AI 对话**
+- **双模式**：转发本机 QwenPaw agent（带工具/记忆/技能，能反控音箱/查日程/干私活），或直连任意 OpenAI 兼容 API（DeepSeek/GLM/Kimi…）
+- 降级铁律：agent 不可达自动回落 API 直调，服务永不哑
+- 独立选歌模型（可用轻量 Flash 模型省 token）
+- 对话模型支持从网关拉取模型清单下拉选择
+
+**Web 管理台（同进程 :18092/admin，手机可用）**
+- 音乐 / AI 服务开关，PUT 即时热生效
+- 场景口令表图形化管理（触发词、口令、多场景一键切换）
+- AI 配置在线改（base_url / model / prompt / api key 不下发页面）；对话模式当前生效状态 + 最近一轮实际链路（agent 回话 / 降级直调）实时可见
+- 白名单源管理、执行提示音 earcon、ntfy 手机推送、实时日志 tail
+
+**工程**
+- 单二进制零依赖部署（vendor 全量打包，克隆即 build）
+- 配置坏不杀常驻，原子热加载
+- 自注入模式 `-query "云音乐晴天"` 本地验收全链，不经语音
+- launchd 常驻 + 队列快照，重启自愈
+
+## 架构
 
 ```
-cmd/xiaoai/main.go          全链入口 (M3)
-internal/mina/              MiNA SDK Go 版: client/token/device/player/poll (M1)
-internal/music/             音乐内核: 白名单搜索+ResolveURL+Fetch 防盗链 (M2, 复用 ../gomusic)
-internal/router/command/    口令引擎: 完全+模糊匹配+空参护栏 (M3)
-internal/router/scoring.go  评分器: title/artist/FAMOUS/dur0/翻唱罚 (M3)
-internal/player/            播放状态机+队列+循环+stream server(:18092) (M3)
-internal/provider/llm.go    GLM-5.3 网关客户端(原位读 key) (M4)
-assets/silence.mp3          防哑静音 (D2)
+cmd/xiaoai/            全链入口: 轮询→引擎→播放/AI 分发
+internal/mina/         MiNA SDK Go 版: 登录/设备/对话记录/TTS/PlayURL
+internal/music/        多源搜索 + 数据卫生清洗 + 拉直链 防 403
+internal/router/       口令引擎: 完全/模糊匹配、类目词、评分器
+internal/player/       播放状态机 + :18092 流服务 + 队列快照
+internal/provider/     OpenAI 兼容网关客户端 + AI 选歌
+internal/admin/        Web 管理台 (embed 单文件 admin.html)
+assets/silence.mp3     防哑静音
 ```
 
-## 运行
+## 快速开始
 
 ```bash
-# 构建
-GOPROXY=off go build -o xiaoai-plus ./cmd/xiaoai
+git clone <本仓库> && cd xiaoai-plus
+cp config.example.json config.json   # 填 base_url / api_key / 设备信息
+go build ./cmd/xiaoai                 # vendor 全量在库, 无需网络模块
 
-# 自注入验收 (不经语音, 不与旧栈冲突)
+# 一次性自注入验收 (本地全链, 不经语音):
 ./xiaoai-plus -query "云音乐晴天"
-./xiaoai-plus -query "云音乐晴天;下一首;全部循环;关机"
-./xiaoai-plus -query "AI 今天的日期"
+./xiaoai-plus -query "AI 你好"
 
-# 语音执行窗口 (需临时停旧栈口令轮询, 防双执行)
-./xiaoai-plus -runtime-sec 90
-
-# M6 shadow 常驻 (launchd: com.xiaoai.plus) —— 已上线, 只记录不执行
-launchctl list | grep com.xiaoai.plus
-tail -f ~/Library/Logs/xiaoai-plus.log   # [shadow] 捕获行
+# 常驻:
+./xiaoai-plus                          # 或 launchd / systemd 托管
+open http://<本机IP>:18092/admin       # 管理台
 ```
 
-## 关键约定
-- **配置文件 `config.json`（600 权限）**——三合一切流后的正式配置中心：
-  - `ai.api_key / base_url / model / keyword[] / prompt`——AI 网关与触发词（原借道旧栈 xiaogpt json 的 key 已原子迁出）
-  - `music.word_dict / match_order`——**口令触发表全量显式化**（24 条与引擎内置 1:1，加词改词直接编辑 json）
-  - `music.sources`——白名单源；`stream.host/port`——音箱回连地址
-  - 改完生效：`launchctl unload+load ~/Library/LaunchAgents/com.xiaoai.plus.plist`；字段空缺自动回默认，配置坏了不杀常驻
-- 流端口 **18092**；播放队列 URL 全部 percent-encode（net/url）。
-- **常驻进程不可短命**: 音箱回连拉流依赖 server 存活; `-query` 模式已内置 12s 保活。
-- GLM-5.3 是 reasoning 模型: max_tokens<100 会全耗在思考段, 语音答案要留 800。
-- soda 代码链已完工（internal/music/soda.go, stream server 分支就位）但上游匿名态双风控（搜索 200+空body / PlayAuth 空不吐密钥），**QR 登录拿 cookie 后归队**。
-- go.mod 用 `replace` 指向 `../gomusic/{src,music-lib}`, 构建需 GOPROXY=off 本地缓存或网络。
+配置要点见 `config.example.json` 注释；改 `config.json` 后管理台 PUT 或重启生效，**勿把 config.json 提交进任何仓库**（.gitignore 已挡）。
 
-## M6 切流判据（7 天 shadow）
-1. [shadow] 捕获 vs 旧栈执行 diff=0 · 口令一致率≥99%
-2. 全 A-F 条目绿灯
-3. 达标后: launchd 参数 `-shadow` 去除 → 新栈接管 → 旧栈脚本保留 30 天冷备
+## 工作原理
 
-## M7 web 管理后台 (2026-11-28)
+轮询 `mina.mi.com` 对话记录 API（~1s 一拍，比时间戳），偷听新提问 → 口令/AI 触发词命中 → 掐断小爱原生回答 → 音乐搜索推流 `PlayURL`，或 LLM 生成后 TTS 播报。与 [xiaogpt](https://github.com/yihong0618/xiaogpt) 同思路，差异在一体化（单进程含管理台/播放引擎）与可运维性（自注入验收/队列快照/热配置）。
 
-同进程同端口 (stream 18092): **http://<本机IP>:18092/admin**
+## 注意
 
-- 服务开关: 音乐 / AI 两大开关, PUT 即时热生效 (无需重启)
-- 触发词·多场景: 场景=口令表+AI触发词的档案包; 新建/切换/增删词全图形化, 保存即热换引擎
-- 高级: AI base_url/model/prompt 在线改 (api_key 不下发页面, 空=保留)
-- 实时日志: /api/logs tail 200 行, 前端可自动刷新
-- API: GET/PUT /api/{status,config,services,scenarios}, GET /api/logs
+- 非官方工具，依赖小米私有接口，风控/封号/接口变更风险自担；建议专属小账号
+- `:18092` 流服务与管理台无鉴权，**只在局域网用，勿暴露公网**
+- soda/汽水源因上游落地下线暂不可用，源白名单自行取舍
 
-```bash
-curl http://<本机IP>:18092/api/status  # 状态巡检一步到位
-curl -X PUT http://<本机IP>:18092/api/services -d '{"music":false,"ai":true}'
-```
+## 致谢
 
-## M8 执行提示音 earcon (2026-11-28 15:42)
-
-命中我方指令先 TTS 报幕, 耳朵可分辨是谁在处理 (管理页「执行提示音」卡可关/改文案):
-- 开播/切歌: 「在线音乐」→ 1.2s → 推歌 (sleep 防 TTS 被歌顶掉)
-- AI: 「AI 对话」→ (GLM 2~4s) → 答案播报; loop_*/stop 无声 (歌继续/静默即结果)
-- 存量 config 无 confirm 键 → 默认开; 写过 → 尊重原值, 空文案兜默认文案
+- [yihong0618/xiaogpt](https://github.com/yihong0618/xiaogpt) —— 云端轮听思路先行者
+- [hanxi/xiaomusic](https://github.com/hanxi/xiaomusic) —— 小爱音箱播歌实践
+- MiNA 协议逆向社区
