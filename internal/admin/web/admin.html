@@ -433,8 +433,12 @@
       <label class="switch"><input type="checkbox" id="aipick-sw"><i></i></label>
     </div>
     <div class="row" style="margin-top:12px">
-      <div style="flex:1"><label class="fl">选歌模型 <span class="hint">(可下拉选; 空格 = 跟随对话模型, 清空保存即恢复跟随)</span></label>
-        <input class="txt" id="aipicke-model" list="ai-models-dl" placeholder="GLM-5.3-Flash"></div>
+      <div style="flex:1"><label class="fl">选歌模型 <span class="hint">(▾ 下拉选 / ✎ 手输; 选「跟随」= 沿用对话模型)</span></label>
+        <div class="row" style="gap:6px">
+          <select class="sel" id="aipicke-model" style="flex:1"></select>
+          <input class="txt" id="aipicke-model-manual" hidden style="flex:1" placeholder="手输模型名">
+          <button class="btn ghost sm" type="button" onclick="aiModelSwitch('aipicke-model', this)" title="切下拉/手输" style="flex:none">✎</button>
+        </div></div>
       <button class="btn sm" style="align-self:flex-end" onclick="pickModelSave()">保存</button>
     </div>
     <p class="hint" style="margin:12px 0 4px">搜索候选过卫生清洗后取前 20 条 — 开: 选歌模型按歌名/歌手/时长挑最贴切的一首; 关: 用下方默认代码评分器算总分取 top1。AI 不可达时永远回落代码评分, 放歌优先于选得准。</p>
@@ -462,7 +466,6 @@
 <!-- ================= AI 服务 ================= -->
 <section data-view="ai" hidden>
   <div class="pagehead"><h1>AI 服务</h1><p>BrainLink · GLM 配置 · 对话日志</p></div>
-  <datalist id="ai-models-dl"></datalist>
 
   <div class="card">
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
@@ -483,7 +486,12 @@
         <button class="btn ghost sm" type="button" onclick="aiEye()" id="ai-eye-btn" title="查看已保存的 key 明文" style="padding:1px 7px;font-size:12px">👁</button>
         <span class="hint" id="ai-eye-state"></span></label>
         <input class="txt" id="ai-key" type="password" placeholder="留空 = 保留已保存的 key"></div>
-      <div><label class="fl">模型</label><input class="txt" id="ai-model" list="ai-models-dl" placeholder="deepseek-chat"></div>
+      <div><label class="fl">模型 <span class="hint">(▾ 下拉选 / ✎ 手输)</span></label>
+        <div class="row" style="gap:6px">
+          <select class="sel" id="ai-model" style="flex:1"></select>
+          <input class="txt" id="ai-model-manual" hidden style="flex:1" placeholder="手输模型名">
+          <button class="btn ghost sm" type="button" onclick="aiModelSwitch('ai-model', this)" title="切下拉/手输" style="flex:none">✎</button>
+        </div></div>
     </div>
     <div style="margin-top:12px"><label class="fl">触发词 <span class="hint">(逗号分隔, 说这些词开头才进 AI)</span></label>
       <input class="txt" id="ai-kw" placeholder="AI, 智能体"></div>
@@ -933,7 +941,8 @@ async function aiCfgLoad() {
     $('ai-prompt').value = c.ai?.prompt || '';
     $('ai-pill').textContent = s.ai_model || '–';
     aiModeSet(c.ai?.mode === 'qwenpaw' ? 'qwenpaw' : 'direct');
-    aiModelsLoad();
+    fillModelSel('ai-model', c.ai?.model || '', null);
+    $('ai-model-manual').value = c.ai?.model || '';
     $('ai-console').value = c.ai?.console_url || '';
   } catch (e) { toast('AI 配置读取失败: ' + e.message, 2500); }
 }
@@ -962,7 +971,7 @@ async function saveAI() {
     c.ai = c.ai || {};
     const key = $('ai-key').value.trim();
     c.ai.base_url = $('ai-base').value.trim();
-    c.ai.model = $('ai-model').value.trim();
+    c.ai.model = aiModelVal('ai-model') || 'GLM-5.3'; // select 空且手输空才兜底
     if (key) c.ai.api_key = key;
     else delete c.ai.api_key;                  // 空 → 后端保留旧值
     c.ai.prompt = $('ai-prompt').value;
@@ -991,27 +1000,49 @@ async function aipickLoad() {
     const c = await api('/api/config');
     const on = c.music?.ai_pick === undefined ? true : !!c.music.ai_pick;
     $('aipick-sw').checked = on;
-    $('aipicke-model').value = c.ai?.pick_model || '';
+    fillModelSel('aipicke-model', c.ai?.pick_model || '', '（跟随对话模型）');
+    $('aipicke-model-manual').value = c.ai?.pick_model || '';
     $('aipick-state').textContent = on
       ? '选歌模型 ' + (c.ai?.pick_model || '跟随对话 ' + (c.ai?.model || '–')) + ' 从候选挑最贴切'
       : '代码评分器算总分取 top1 (评分表见下)';
   } catch (e) { $('aipick-state').textContent = '读取失败: ' + e.message; }
 }
-/* M14.3: 拉网关模型清单填 datalist (对话模型/选歌模型共用; 失败静默保留手输) */
-async function aiModelsLoad() {
-  try {
-    const d = await api('/api/ai/models');
-    if (d.models?.length) {
-      $('ai-models-dl').innerHTML = d.models.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
-    }
-  } catch (_) {} // 网关不支持 /models 时无下拉, 手输不受影响
+/* M14.3b: 模型下拉三件套 — select 为主 (Safari/iOS datalist 残废改全兼容方案), ✎ 切手输 */
+let AIMODELS = null;   // null=未拉取, []=拉过了但网关没给清单
+async function ensureModels() {
+  if (AIMODELS !== null) return;
+  try { const d = await api('/api/ai/models'); AIMODELS = d.models || []; }
+  catch (_) { AIMODELS = []; }
 }
+/* 填 select: cur 当前配置 (不在清单时置顶加「(当前配置)」); emptyLabel 有值加空前导项 */
+async function fillModelSel(selId, cur, emptyLabel) {
+  const el = $(selId); if (!el) return;
+  await ensureModels();
+  if (AIMODELS.length === 0) { // 网关不吐清单: select 退化显示当前值
+    el.innerHTML = `<option value="${esc(cur)}">${cur ? esc(cur) + ' (网关未列模型, 用 ✎ 手输)' : '(网关未列模型, 用 ✎ 手输)'}</option>`;
+    return;
+  }
+  let html = '';
+  if (emptyLabel) html += `<option value="">${esc(emptyLabel)}</option>`;
+  if (cur && !AIMODELS.includes(cur)) html += `<option value="${esc(cur)}">${esc(cur)} (当前配置)</option>`;
+  html += AIMODELS.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  el.innerHTML = html;
+  el.value = (cur && html.includes(`value="${esc(cur)}"`)) ? cur : (emptyLabel ? '' : AIMODELS[0]);
+}
+/* select ⇄ 手输 切换, 值互搬 */
+function aiModelSwitch(pfx, btn) {
+  const sel = $(pfx), man = $(pfx + '-manual');
+  if (man.hidden) { man.value = sel.value; man.hidden = false; sel.hidden = true; btn.textContent = '▾'; }
+  else { sel.value = man.value; sel.hidden = false; man.hidden = true; btn.textContent = '✎'; }
+}
+/* 取值: 谁在明面读谁 */
+const aiModelVal = pfx => $(pfx + '-manual').hidden ? ($(pfx).value || '') : $(pfx + '-manual').value.trim();
 /* M14.3: 选歌模型保存 (空=清除跟随对话模型) */
 async function pickModelSave() {
   try {
     const c = await api('/api/config');
     c.ai = c.ai || {};
-    const v = $('aipicke-model').value.trim();
+    const v = aiModelVal('aipicke-model');
     if (v) c.ai.pick_model = v; else delete c.ai.pick_model;
     await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
     toast(v ? '选歌模型已存: ' + v : '选歌模型已清空 · 跟随对话模型 ✓'); aipickLoad();
