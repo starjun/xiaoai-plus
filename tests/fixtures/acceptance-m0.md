@@ -40,7 +40,7 @@
 ## C. AI 对话链（provider + tts）
 
 - C1 触发 → TTS 播报完成端到端 ≤10s（旧栈实测 9s：轮询捕获 1s + GLM 流式 + MiNA TTS 分段 0 错误）
-- C2 LLM 端点：QwenPaw 网关 `http://106.53.220.204:8080/v1`（OpenAI 兼容，GLM-5.3）
+- C2 LLM 端点：自建 OpenAI 兼容网关（地址在 `config.json`，属私有信息不入库）
 - C3 掐原生回答时序：触发后 stop now（或 mute/等 8s）阻止小爱原生回复，再 TTS 播报 LLM 答案
 - C4 GLM 无实时时钟——动态时间须注入 prompt 或话术规避（遗留决策项）
 - C5 模型报答不落音箱日记（对话记录 API 读到的 self answer 不回环触发）
