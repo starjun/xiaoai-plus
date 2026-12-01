@@ -73,20 +73,9 @@ type Account struct {
 	Password        string `json:"password,omitempty"`         // 登录密码; 空=L2 账密复活跳过
 	DingtalkWebhook string `json:"dingtalk_webhook,omitempty"` // 群自定义机器人 webhook (含 access_token)
 	DingtalkSecret  string `json:"dingtalk_secret,omitempty"`  // 加签密钥 (未开加签可空)
-}
-
-// MusicAPI: 汽水音乐上游凭证 (M13 music-api tab, 2026-11-29) —— soda 源归队的材料来源
-// 现状: soda 匿名态双风控 (搜索空 body + PlayAuth 空); sessionid/签名头注入后即归队。
-// 保存语义沿 M11.1 账密拍板: 全量替换 + 回显真值 (回填表单), 空字段=清除。
-// sessionid/x_helios 同 password: 明文落 config.json (600), 仅供上游验签/账号态重放。
-type MusicAPI struct {
-	Enabled   bool   `json:"enabled"`              // true=soda 进搜索白名单 (联动 music.sources)
-	SessionID string `json:"sessionid,omitempty"`  // 抖音 QR 扫码 sessionid (汽水登录态)
-	XHelios   string `json:"x_helios,omitempty"`   // PC 搜索签名 header X-Helios (抓包注入)
-	XMedusa   string `json:"x_medusa,omitempty"`   // PC 搜索签名 header X-Medusa
-	DeviceID  string `json:"device_id,omitempty"`  // PC 设备标识; 空=运行时随机探测
-	InstallID string `json:"install_id,omitempty"` // PC install_id (iid)
-	FP        string `json:"fp,omitempty"`         // 指纹 (fp 参数)
+	NtfyServer      string `json:"ntfy_server,omitempty"`     // M14: ntfy 推送服务器; 空=https://ntfy.sh (公共)
+	NtfyTopic       string `json:"ntfy_topic,omitempty"`       // 订阅主题; 建议 32+ 位随机串 (公共服务的访问控制即 topic 名)
+	NtfyToken       string `json:"ntfy_token,omitempty"`       // 自建 server 的 access token; 公共 ntfy.sh 无需
 }
 
 type Config struct {
@@ -104,19 +93,16 @@ type Config struct {
 	// M9 BrainLink Phase B (2026-11-28): coco 回调音乐控制 API 的门禁
 	APIToken string `json:"api_token,omitempty"` // /api/v1/* 校验 X-Api-Token; 空=该组 API 一律 401
 
-	// M11 账号保活工程 (2026-11-29): L2 账密复活 + L3 钉钉报警的材料
+	// M11 账号保活工程 (2026-11-29): L2 账密复活 + L3 告警的材料 (M14: 钉钉 + ntfy 双通道)
 	Account Account `json:"account"`
-
-	// M13 music-api (2026-11-29): 汽水音乐上游凭证 — admin「音乐服务 · Music API」tab 读写
-	MusicAPI MusicAPI `json:"music_api"`
 }
 
 // 默认值与旧栈 setting.json 口令表对齐 (引擎内置兜底; config.json 可覆盖)
 func Default() Config {
 	return Config{
 		AI: AI{
-			BaseURL: "http://106.53.220.204:8080/v1",
-			Model:   "GLM-5.3",
+			BaseURL: "https://api.deepseek.com/v1", // 示例地址 (M14 拍板): 实际由 config.json / 面板覆盖
+			Model:   "deepseek-chat",
 			Keyword: []string{"AI"},
 			Prompt:  "你是运行在小爱音箱上的语音助手，回答务必简洁（100字以内），口语化，不要输出链接和markdown。",
 		},

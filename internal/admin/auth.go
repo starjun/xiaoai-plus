@@ -79,6 +79,9 @@ type accountSummary struct {
 	Password       string `json:"password"`      // 原值 (用户明示可回显)
 	DingtalkWebhook string `json:"dingtalk_webhook"`
 	DingtalkSecret string `json:"dingtalk_secret"`
+	NtfyServer     string `json:"ntfy_server"` // M14: ntfy 推送通道 (随账号卡保存)
+	NtfyTopic      string `json:"ntfy_topic"`
+	NtfyToken      string `json:"ntfy_token"`
 	UsernameSet    bool   `json:"username_set"`
 	PasswordSet    bool   `json:"password_set"`
 	DingtalkSet    bool   `json:"dingtalk_set"`
@@ -111,6 +114,9 @@ func (ax authCtx) apiAuthStatus(w http.ResponseWriter, r *http.Request) {
 		Password:        acct.Password,
 		DingtalkWebhook: acct.DingtalkWebhook,
 		DingtalkSecret:  acct.DingtalkSecret,
+		NtfyServer:     acct.NtfyServer,
+		NtfyTopic:      acct.NtfyTopic,
+		NtfyToken:      acct.NtfyToken,
 		UsernameSet:     acct.Username != "",
 		PasswordSet:     acct.Password != "",
 		DingtalkSet:     acct.DingtalkWebhook != "",
@@ -411,6 +417,9 @@ func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
 		Password        string `json:"password"`
 		DingtalkWebhook string `json:"dingtalk_webhook"`
 		DingtalkSecret  string `json:"dingtalk_secret"`
+		NtfyServer      string `json:"ntfy_server"` // M14: ntfy 推送通道
+		NtfyTopic       string `json:"ntfy_topic"`
+		NtfyToken       string `json:"ntfy_token"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", 400)
@@ -421,6 +430,9 @@ func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
 	c.Account.Password = req.Password // 全量替换 (回显模式下空=清除)
 	c.Account.DingtalkWebhook = strings.TrimSpace(req.DingtalkWebhook)
 	c.Account.DingtalkSecret = strings.TrimSpace(req.DingtalkSecret)
+	c.Account.NtfyServer = strings.TrimSpace(req.NtfyServer) // M14: 全量替换语义 (空=清除)
+	c.Account.NtfyTopic = strings.TrimSpace(req.NtfyTopic)
+	c.Account.NtfyToken = strings.TrimSpace(req.NtfyToken)
 	if err := saveAndSwap(ax.st, c); err != nil {
 		http.Error(w, err.Error(), errStatus(err))
 		return
@@ -432,27 +444,42 @@ func (ax authCtx) apiAccountSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// ---- POST /api/notify/test: 钉钉连通性实测 (L3 演习) ----
+// ---- POST /api/notify/test?ch=dingtalk|ntfy: 外发通道连通性实测 (L3 演习) ----
 func (ax authCtx) apiNotifyTest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method", 405)
 		return
 	}
 	acct := ax.st.Cfg().Account
-	d := notify.Dingtalk{Webhook: acct.DingtalkWebhook, Secret: acct.DingtalkSecret}
-	if !d.Enabled() {
-		http.Error(w, "钉钉 webhook 未配置 (先在本页保存)", 400)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	err := d.Send(ctx, "xiaoai-plus 钉钉通道测试",
-		"**✅ 通道正常**\n\n这是管理页「测试钉钉」发出的连通性测试。今后账号凭据出现危险状况时会推送提醒。")
-	if err != nil {
-		http.Error(w, err.Error(), 502)
-		return
+	switch r.URL.Query().Get("ch") {
+	case "ntfy":
+		n := notify.Ntfy{Server: acct.NtfyServer, Topic: acct.NtfyTopic, Token: acct.NtfyToken}
+		if !n.Enabled() {
+			http.Error(w, "ntfy topic 未配置 (先在本页保存)", 400)
+			return
+		}
+		if err := n.Send(ctx, "xiaoai-plus ntfy 通道测试",
+			"✅ ntfy 通道正常 — 这是管理页发出的连通性测试。今后账号凭据/语音链异常会推送到此 topic。"); err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		log.Print("admin: ntfy 测试推送成功")
+	default:
+		d := notify.Dingtalk{Webhook: acct.DingtalkWebhook, Secret: acct.DingtalkSecret}
+		if !d.Enabled() {
+			http.Error(w, "钉钉 webhook 未配置 (先在本页保存)", 400)
+			return
+		}
+		err := d.Send(ctx, "xiaoai-plus 钉钉通道测试",
+			"**✅ 通道正常**\n\n这是管理页「测试钉钉」发出的连通性测试。今后账号凭据出现危险状况时会推送提醒。")
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		log.Print("admin: 钉钉测试推送成功")
 	}
-	log.Print("admin: 钉钉测试推送成功")
 	writeJSON(w, map[string]any{"ok": true})
 }
 
@@ -560,13 +587,15 @@ func (ax authCtx) watchOnce() {
 	ax.pushDing("WARNING", "xiaoai-plus 账号已自动恢复", "passToken 失效后已用配置的密码自动重登成功, 语音链已恢复, 无需处理。")
 }
 
-// pushDing: L3 报警出口。level ERROR 频控 30min (WARNING 不频控——量少且重要)。
-// webhook/secret 从热配置实时取 (面板刚保存即可生效); 发送失败只日志, 不阻塞守护。
+// pushDing: L3 报警出口 (M14: 钉钉 + ntfy 双通道, 各自独立投递)。
+// level ERROR 频控 30min (WARNING 不频控——量少且重要)。
+// webhook/secret/topic 从热配置实时取 (面板刚保存即可生效); 发送失败只日志, 不阻塞守护。
 func (ax authCtx) pushDing(level, title, text string) {
 	acct := ax.st.Cfg().Account
 	d := notify.Dingtalk{Webhook: acct.DingtalkWebhook, Secret: acct.DingtalkSecret}
-	if !d.Enabled() {
-		log.Printf("[watchdog] L3 欲推 %-7s「%s」但钉钉 webhook 未配置 — 请在管理页账号卡填写", level, title)
+	n := notify.Ntfy{Server: acct.NtfyServer, Topic: acct.NtfyTopic, Token: acct.NtfyToken}
+	if !d.Enabled() && !n.Enabled() {
+		log.Printf("[watchdog] L3 欲推 %-7s「%s」但钉钉/ntfy 均未配置 — 请在管理页账号卡填写", level, title)
 		return
 	}
 	if level == "ERROR" {
@@ -579,16 +608,25 @@ func (ax authCtx) pushDing(level, title, text string) {
 		kaMu.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	err := d.Send(ctx, title, text+"")
+	// 双通道各推各的: 一条失败不影响另一条 (ntfy 是异地容灾通道)
+	if d.Enabled() {
+		if err := d.Send(ctx, title, text+""); err != nil {
+			log.Printf("[watchdog] 钉钉推送失败: %v", err)
+		} else {
+			log.Printf("[watchdog] 钉钉已推 (%s): %s", level, title)
+		}
+	}
+	if n.Enabled() {
+		if err := n.Send(ctx, title, text); err != nil {
+			log.Printf("[watchdog] ntfy 推送失败: %v", err)
+		} else {
+			log.Printf("[watchdog] ntfy 已推 (%s): %s", level, title)
+		}
+	}
 	cancel()
-	if level == "ERROR" && err == nil {
+	if level == "ERROR" {
 		kaMu.Lock()
 		lastErrPush = time.Now()
 		kaMu.Unlock()
-	}
-	if err != nil {
-		log.Printf("[watchdog] 钉钉推送失败: %v", err)
-	} else {
-		log.Printf("[watchdog] 钉钉已推 (%s): %s", level, title)
 	}
 }

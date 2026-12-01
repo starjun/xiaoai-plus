@@ -1,8 +1,8 @@
 {
   "ai": {
-    "api_key": "<在此粘贴网关 api_key>",
-    "base_url": "http://106.53.220.204:8080/v1",
-    "model": "GLM-5.3",
+    "api_key": "<在此粘贴 AI 服务 api_key, 如 deepseek 的 sk-…>",
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
     "keyword": [
       "AI"
     ],
@@ -74,13 +74,15 @@
     "did": "<你的音箱 did, 见下文说明>",
     "hardware": "<你的型号, 如 S12>"
   },
-  "music_api": {
-    "enabled": false,
-    "sessionid": "",
-    "x_helios": "",
-    "x_medusa": "",
-    "device_id": "",
-    "install_id": "",
-    "fp": ""
+  "account": {
+    "username": "<小米账号手机号, 可空>",
+    "password": "<小米账号密码, 可空>",
+
+    "dingtalk_webhook": "<钉钉群机器人 webhook, 可空>",
+    "dingtalk_secret": "<钉钉加签密钥, 可空>",
+
+    "ntfy_server": "",
+    "ntfy_topic": "<32+位随机串; 手机装 ntfy App 订阅同名 topic, 可空>",
+    "ntfy_token": ""
   }
 }

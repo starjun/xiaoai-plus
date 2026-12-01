@@ -77,12 +77,22 @@ func Mount(mux *http.ServeMux, st *State, deps Deps) {
 	mux.HandleFunc("/api/queue/add", apiQueueAdd(deps))
 	mux.HandleFunc("/api/queue/clear", apiQueueClear(deps))
 	mux.HandleFunc("/api/queue/loop", apiQueueLoop(deps))
-	mux.HandleFunc("/api/musicapi", apiMusicAPI(st))      // M13: music-api 配置管理 (GET/POST)
-	mux.HandleFunc("/api/musicapi/test", apiMusicAPITest(st))        // M13: 上游连通三位实测
-	mux.HandleFunc("/api/musicapi/qr/start", apiMusicAPIQRStart())  // M13.1: 抖音扫码出码
-	mux.HandleFunc("/api/musicapi/qr/poll", apiMusicAPIQRPoll(st))  // M13.1: 轮询; 成功自动入库 sessionid
+	mux.HandleFunc("/api/aikey", apiAIKey(st)) // M14: AI key 明文回显 (用户拍板可明文; 小眼睛按需拉取)
 	mountAuth(mux, authCtx{st: st, pp: deps.Passport, cl: deps.MinaCl, heal: deps.Heal})
 	log.Printf("admin: /admin + /api/* 已挂载 (与流服务同端口)")
+}
+
+// ---- GET /api/aikey: AI 配置面板“小眼睛”按需拉取 ----
+// M14 (2026-11-29) 用户拍板: ai key 可明文显示 — 不再全量拼进 /api/config (GET 仍脱敏),
+// 由本端点点对点下发, 前端点击眼睛时才请求。
+func apiAIKey(st *State) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method", 405)
+			return
+		}
+		writeJSON(w, map[string]string{"key": st.Cfg().AI.APIKey})
+	}
 }
 
 // ---- GET /api/status ----

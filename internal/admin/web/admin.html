@@ -315,10 +315,14 @@
       <div><label class="fl">登录密码 <span class="hint">(账号登录兜底用)</span></label><input class="txt" id="acc-pass" type="text" autocomplete="off"></div>
       <div><label class="fl">钉钉 Webhook <span class="hint">(可选)</span></label><input class="txt" id="acc-dthook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
       <div><label class="fl">钉钉加签密钥 <span class="hint">(可选)</span></label><input class="txt" id="acc-dtsec" autocomplete="off"></div>
+      <div><label class="fl">ntfy 服务器 <span class="hint">(可选; 空 = 公共 ntfy.sh)</span></label><input class="txt" id="acc-ntfyserver" placeholder="https://ntfy.sh"></div>
+      <div><label class="fl">ntfy 主题 <span class="hint">(建议 32+ 位随机串 — 即手机端订阅名)</span></label><input class="txt" id="acc-ntfytopic" placeholder="xiaoai-xxxxxxxx-xxxxxxxx"></div>
+      <div><label class="fl">ntfy Token <span class="hint">(自建 server 鉴权才需要; 公共 ntfy.sh 留空)</span></label><input class="txt" id="acc-ntfytoken" autocomplete="off"></div>
     </div>
     <div class="row" style="margin-top:14px">
       <button class="btn" onclick="saveAccount()">保存账号</button>
       <button class="btn ghost sm" onclick="testDingtalk()">测试钉钉推送</button>
+      <button class="btn ghost sm" onclick="testNtfy()">测试 ntfy 推送</button>
       <span class="hint" id="qr-state"></span>
       <button class="btn ghost sm" style="margin-left:auto" onclick="qrStart()">扫码登录 / 换绑</button>
     </div>
@@ -359,7 +363,6 @@
     <span class="seg" id="music-tabs">
       <button data-t="play" onclick="location.hash='#/music/play'">播放</button>
       <button data-t="cfg" onclick="location.hash='#/music/cfg'">配置</button>
-      <button data-t="api" onclick="location.hash='#/music/api'">Music API</button>
     </span>
   </div>
 
@@ -425,84 +428,6 @@
   </div>
 
   </div>
-
-  <!-- ===== Music API Tab (M13): 汽水上游凭证配置 + 连通实测 ===== -->
-  <div data-mtab="api" hidden>
-
-  <div class="card">
-    <h2>① 抖音扫码登录 <span class="r hint">2026-11-29 起字节确认页 404 · 通道受限</span></h2>
-    <p class="hint" style="margin-bottom:10px">
-      正常流程 (sessionid 配上后 PlayAuth 走账号态, 播放链才能直出):<br>
-      1️⃣ 点「生成登录二维码」 2️⃣ 手机打开<b>抖音 App</b> → 顶部「搜索」框右侧「≡」→ <b>扫一扫</b>
-      → 对准屏幕二维码 3️⃣ 手机上点「确认」→ 此页自动收尾入库。<br>
-      ⚠️ <b>2026-11-29 实测</b>: 出码正常, 但字节扫码确认落地页已下线 (HTTP 404), 手机打开即失败 —
-      点「生成登录二维码」会自动探测, 探到 404 会提示改走手动路径: <b>PC 客户端 / 手机抓包拿 sessionid</b> 后粘到下方输入框。</p>
-    <div class="row">
-      <button class="btn" onclick="mQrStart()">生成登录二维码</button>
-      <span class="hint" id="mqr-status">二维码有效期约 2 分钟, 过期重生成即可</span>
-    </div>
-    <div id="mqr-box" hidden style="margin-top:14px; display:flex; gap:16px; align-items:flex-start">
-      <img id="mqr-img" alt="登录二维码" style="width:180px;height:180px;border:1px solid var(--line,#ddd);border-radius:8px;background:#fff;padding:6px">
-      <div class="hint" style="line-height:2">
-        <div id="mqr-copy"></div>
-        <div style="margin-top:6px">扫码后<b>不要关这页</b> — 轮询到「确认登录」才完成入库。</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>② 凭证配置
-      <span class="r seg" id="mapi-sw-seg">
-        <button data-e="on" onclick="mApiToggle(true)">启用 soda 源</button><button data-e="off" onclick="mApiToggle(false)">停用</button>
-      </span></h2>
-    <p class="hint" style="margin-bottom:10px">
-      soda 解密链已在库内 (music-lib soda.DecryptAudio, 加密 fMP4 →服务端解密→明文 m4a/flac)。
-      当前卡点为上游匿名风控 (搜索空 body + PlayAuth 空)。在此配置凭证后点下方「连通实测」逐项验证,
-      通过后 soda 即可归队搜索白名单参与点歌。</p>
-    <div class="grid2">
-      <div><label class="fl">sessionid <span class="hint">(抖音 App 扫码登录所得)</span></label>
-        <input class="txt" id="mq-sessionid" placeholder="QR 扫码 cookie; 配上后 PlayAuth 走登录态"></div>
-      <div><label class="fl">X-Helios <span class="hint">(PC 搜索签名头, 抓包注入)</span></label>
-        <input class="txt" id="mq-xhelios" placeholder="留空 = 匿名试搜 (常态 403)"></div>
-    </div>
-    <div class="grid2" style="margin-top:12px">
-      <div><label class="fl">X-Medusa</label><input class="txt" id="mq-xmedusa" placeholder="与 X-Helios 同源抓包"></div>
-      <div><label class="fl">device_id <span class="hint">(空=每次实测运行时随机)</span></label>
-        <input class="txt" id="mq-deviceid" placeholder="19 位数字; 固定可降低风控波动"></div>
-    </div>
-    <div class="grid2" style="margin-top:12px">
-      <div><label class="fl">install_id (iid)</label><input class="txt" id="mq-iid" placeholder="可选"></div>
-      <div><label class="fl">fp (指纹参数)</label><input class="txt" id="mq-fp" placeholder="可选, 留空则用 device_id"></div>
-    </div>
-    <div class="row" style="margin-top:14px">
-      <button class="btn" onclick="mApiSave()">保存配置</button>
-      <span class="hint" id="mapi-sources-now">白名单: 加载中…</span>
-    </div>
-    <p class="hint" style="margin-top:10px">
-      保存语义同账号卡: 全量替换, 空字段=清除; 表单回显已存真值。「启用 soda 源」联动
-      music.sources 白名单 (启停即改即用, 搜索拿 soda 空结果不饿死 kuwo/migu)。</p>
-  </div>
-
-  <div class="card">
-    <h2>上游连通实测 <span class="r hint">真实打上游 · 只报关键结论</span></h2>
-    <div class="row" style="margin-bottom:12px">
-      <button class="btn" onclick="mApiTest()">跑一轮实测 (≤24s)</button>
-      <span class="hint">① discover 匿名通道 · ② pc_search 签名通道 · ③ media_player 播放字段</span>
-    </div>
-    <div class="tl" id="mapi-test-out"><p class="hint">尚未测试 — 保存配置后点左侧按钮。</p></div>
-  </div>
-
-  <div class="card">
-    <h2>来源说明</h2>
-    <p class="hint" style="line-height:1.9">
-      · 扫码链路 1:1 平移 github.com/guowenye…/qishui-api 的字节 passport 流程 (get_qrcode → check_qrconnect; MIT)。<br>
-      · X-Helios / X-Medusa (可选): 汽水 PC 客户端或浏览器版抓包响应头, 是 PC 搜索的通行签名; 有代际更新风险。<br>
-      · 只把 sessionid 配上时: 匿名搜索仍可能空 body, 但 PlayAuth (播放直链+spade 密钥) 走登录态 — 点「连通实测」看 ③ 是否转绿。<br>
-      · 2026-11-29 匿名探针实测: discover / feed/radio/tracks 匿名可达, media-player 匿名报 1000062「应用版本有风险」— 播放鉴权需真 App 指纹 + 登录态, sessionid 是必要非充分条件。<br>
-      · sessionid 与手机汽水 App 并用有风控水位概率; 解密与下载仅限个人学习用途 (与 kuwo/migu 直链同水位)。</p>
-  </div>
-
-  </div>
 </section>
 
 <!-- ================= AI 服务 ================= -->
@@ -511,9 +436,14 @@
 
   <div class="card">
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
-    <div class="grid2">
-      <div><label class="fl">API Key</label><input class="txt" id="ai-key" type="password" placeholder="留空 = 保留已保存的 key"></div>
-      <div><label class="fl">模型</label><input class="txt" id="ai-model" placeholder="GLM-5.3"></div>
+    <div><label class="fl">API 地址 (OpenAI 兼容 base_url)</label>
+      <input class="txt" id="ai-base" placeholder="https://api.deepseek.com/v1"></div>
+    <div class="grid2" style="margin-top:12px">
+      <div><label class="fl">API Key
+        <button class="btn ghost sm" type="button" onclick="aiEye()" id="ai-eye-btn" title="查看已保存的 key 明文" style="padding:1px 7px;font-size:12px">👁</button>
+        <span class="hint" id="ai-eye-state"></span></label>
+        <input class="txt" id="ai-key" type="password" placeholder="留空 = 保留已保存的 key"></div>
+      <div><label class="fl">模型</label><input class="txt" id="ai-model" placeholder="deepseek-chat"></div>
     </div>
     <div style="margin-top:12px"><label class="fl">触发词 <span class="hint">(逗号分隔, 说这些词开头才进 AI)</span></label>
       <input class="txt" id="ai-kw" placeholder="AI, 智能体"></div>
@@ -581,7 +511,7 @@ function route() {
   document.querySelectorAll('[data-view]').forEach(s =>
     s.hidden = s.dataset.view !== v);
   if (v === 'logs') loadLogs(true);
-  if (v === 'music') { musicTab(['play','cfg','api'].includes(parts[1]) ? parts[1] : 'play'); }
+  if (v === 'music') { musicTab(['play','cfg'].includes(parts[1]) ? parts[1] : 'play'); }
   if (v === 'general') { loadAuth(); loadScn(); }
   if (v === 'ai') { aiCfgLoad(); }
 }
@@ -594,7 +524,6 @@ function musicTab(t) {
   document.querySelectorAll('[data-mtab]').forEach(d =>
     d.hidden = d.dataset.mtab !== t);
   if (t === 'play') { loadNow(); mhistLoad(); }
-  else if (t === 'api') { mApiLoad(); }
   else { wdLoad(); srcRender(); }
 }
 window.addEventListener('hashchange', route);
@@ -696,6 +625,9 @@ async function loadAuth() {
     $('acc-pass').value = d.account?.password || '';
     $('acc-dthook').value = d.account?.dingtalk_webhook || '';
     $('acc-dtsec').value = d.account?.dingtalk_secret || '';
+    $('acc-ntfyserver').value = d.account?.ntfy_server || '';
+    $('acc-ntfytopic').value = d.account?.ntfy_topic || '';
+    $('acc-ntfytoken').value = d.account?.ntfy_token || '';
     const q = d.QR || {}, days = q.expire_days;
     $('acc-state').innerHTML = q.exists
       ? `<span class="pill ${days < 7 ? 'warn' : 'ok'}">扫码 token 剩 ${Math.floor(days)} 天</span>`
@@ -713,6 +645,7 @@ async function saveAccount() {
   const body = {
     username: $('acc-user').value.trim(), password: $('acc-pass').value,
     dingtalk_webhook: $('acc-dthook').value.trim(), dingtalk_secret: $('acc-dtsec').value,
+    ntfy_server: $('acc-ntfyserver').value.trim(), ntfy_topic: $('acc-ntfytopic').value.trim(), ntfy_token: $('acc-ntfytoken').value.trim(),
   };
   const all = Object.values(body).every(v => !v);
   if (all && !confirm('全部留空保存 = 清空账号应急配置。继续?')) return;
@@ -721,6 +654,13 @@ async function saveAccount() {
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
 }
 
+async function testNtfy() {
+  if (!$('acc-ntfytopic').value.trim() && !confirm('ntfy 主题为空 — 用已保存的配置发测试, 继续?')) return;
+  try {
+    await api('/api/notify/test?ch=ntfy', {method:'POST'});
+    toast('ntfy 已发测试推送 ✓ 手机 App 应已收到');
+  } catch (e) { toast('ntfy 测试失败: ' + e.message, 3200); }
+}
 async function testDingtalk() {
   if (!$('acc-dthook').value.trim() && !confirm('webhook 为空 — 用已保存的配置发测试, 继续?')) return;
   try { await api('/api/notify/test', {method:'POST'}); toast('测试推送已发出 ✓');
@@ -872,100 +812,6 @@ async function histClear() {
 }
 
 /* ================= Music API (M13): 汽水上游凭证配置 + 连通实测 ================= */
-let mapiEnabled = false, mQrTimer = null, mQrToken = null;
-function mQrStop() { if (mQrTimer) { clearInterval(mQrTimer); mQrTimer = null; } }
-async function mQrStart() {
-  mQrStop();
-  $('mqr-status').textContent = '出码中…';
-  try {
-    const r = await api('/api/musicapi/qr/start', {method:'POST'});
-    if (r.landing_down) { // 2026-11-29: 字节扫码确认落地页 404 — 出了码也打不开, 直接降级提示
-      mQrToken = null;
-      $('mqr-box').hidden = true;
-      $('mqr-copy').textContent = '';
-      $('mqr-status').innerHTML = '⛔ 字节确认落地页已下线 (404) — 手机扫码打不开。<br>请改走手动: 汽水 PC 客户端 (Windows) 或手机抓包拿 sessionid, 粘到下方「sessionid」输入框保存。';
-      toast('扫码通道暂不可用: 落地页 404, 请手动填 sessionid', 4200);
-      return;
-    }
-    mQrToken = r.token;
-    $('mqr-img').src = r.qrcode;
-    $('mqr-copy').textContent = r.copywriting || '使用汽水音乐 App 扫码';
-    $('mqr-box').hidden = false;
-    $('mqr-status').textContent = '已出码 — 手机汽水 App「≡ → 扫一扫」';
-    mQrTimer = setInterval(mQrPoll, 1500);
-  } catch (e) {
-    $('mqr-status').textContent = '出码失败: ' + e.message;
-    toast('出码失败: ' + e.message, 3000);
-  }
-}
-async function mQrPoll() {
-  try {
-    const r = await api('/api/musicapi/qr/poll?token=' + encodeURIComponent(mQrToken));
-    if (r.saved) { // sessionid 已确认并自动入库
-      mQrStop();
-      $('mqr-status').textContent = '✅ 登录成功 — sessionid 已自动保存, 可直接跑实测';
-      toast('扫码登录成功, sessionid 已入库 ✓');
-      mApiLoad(); // 表单回显真值
-      return;
-    }
-    if (r.status === '1') $('mqr-status').textContent = '⏳ 已扫码 — 请在手机上点「确认登录」';
-  } catch (e) { // 会话过期/上游抖动: 停轮询提示重来
-    mQrStop();
-    $('mqr-status').textContent = '⏹ ' + e.message;
-  }
-}
-function mApiSyncForm(d) { // 真值回填表单 (M11.1 回显拍板同制)
-  mapiEnabled = d.enabled;
-  $('mq-sessionid').value = d.sessionid || '';
-  $('mq-xhelios').value = d.x_helios || '';
-  $('mq-xmedusa').value = d.x_medusa || '';
-  $('mq-deviceid').value = d.device_id || '';
-  $('mq-iid').value = d.install_id || '';
-  $('mq-fp').value = d.fp || '';
-  document.querySelectorAll('#mapi-sw-seg button').forEach(b =>
-    b.classList.toggle('on', b.dataset.e === (mapiEnabled ? 'on' : 'off')));
-  $('mapi-sources-now').textContent = '白名单: ' + ((d.sources_now || []).join(' · ') || '(默认 kuwo/migu)');
-}
-async function mApiLoad() {
-  try { mApiSyncForm(await api('/api/musicapi')); }
-  catch (e) { toast('music-api 读失败: ' + e.message, 3000); }
-}
-function mApiToggle(v) { mapiEnabled = v;
-  document.querySelectorAll('#mapi-sw-seg button').forEach(b =>
-    b.classList.toggle('on', b.dataset.e === (v ? 'on' : 'off')));
-  toast((v ? '启用' : '停用') + ' soda 源 — 点「保存配置」生效');
-}
-async function mApiSave() {
-  const body = {
-    enabled: mapiEnabled,
-    sessionid: $('mq-sessionid').value.trim(),
-    x_helios: $('mq-xhelios').value.trim(),
-    x_medusa: $('mq-xmedusa').value.trim(),
-    device_id: $('mq-deviceid').value.trim(),
-    install_id: $('mq-iid').value.trim(),
-    fp: $('mq-fp').value.trim(),
-  };
-  try {
-    const r = await api('/api/musicapi', {method:'POST', body: JSON.stringify(body)});
-    $('mapi-sources-now').textContent = '白名单: ' + ((r.sources_now || []).join(' · ') || '(默认 kuwo/migu)');
-    toast('Music API 配置已保存 ✓ 热生效');
-  } catch (e) { toast('保存失败: ' + e.message, 3000); }
-}
-async function mApiTest() {
-  const out = $('mapi-test-out');
-  out.innerHTML = '<p class="hint">探测中… (上游三位, 每项 8s 超时)</p>';
-  try {
-    const r = await api('/api/musicapi/test', {method:'POST'});
-    const names = {discover: '① 匿名发现页 (Luna App 通道)',
-                   pc_search: '② PC 搜索 (签名通道, 关键词「周杰伦」)',
-                   media_player: '③ 播放信息 (加密直链/spade_a 实测)'};
-    out.innerHTML = (r.items || []).map(it =>
-      `<div class="it"><div class="song"><span class="pill" style="font-size:11px">${it.ok ? '✅ 通' : '❌ 挡'}</span>
-        &nbsp;${names[it.name] || esc(it.name)} <span class="hint">${it.ms}ms</span></div>
-        <div class="tm">${esc(it.detail)}</div></div>`).join('');
-  } catch (e) { out.innerHTML = '<p class="hint">实测失败: ' + esc(e.message) + '</p>'; }
-}
-
 /* ---- M12.2: 播放列表清空 + 搜索点歌 ---- */
 async function qClear() {
   if (!confirm('清空播放列表并停止当前播放？')) return;
@@ -1031,6 +877,7 @@ $('log-auto').onchange = () => loadLogs();
 async function aiCfgLoad() {
   try {
     const [c, s] = await Promise.all([api('/api/config'), api('/api/status')]);
+    $('ai-base').value = c.ai?.base_url || '';
     $('ai-model').value = c.ai?.model || '';
     $('ai-key').value = '';
     $('ai-key').placeholder = (s.ai_key_state || '未配置') + ' · 留空保留';
@@ -1040,12 +887,32 @@ async function aiCfgLoad() {
     $('ai-pill').textContent = s.ai_model || '–';
   } catch (e) { toast('AI 配置读取失败: ' + e.message, 2500); }
 }
+/* M14: 小眼睛 — 明文拉取已保存的 key (用户拍板 ai key 可明文显示) */
+let _aiKeyShown = false;
+async function aiEye() {
+  if (_aiKeyShown) { aiEyeHide(); return; }
+  try {
+    const r = await api('/api/aikey');
+    $('ai-key').value = r.key || '';
+    $('ai-key').type = 'text';
+    $('ai-eye-state').textContent = r.key ? '' : '（未配置）';
+    _aiKeyShown = true;
+  } catch (e) { toast('拉取失败: ' + e.message, 2500); }
+}
+function aiEyeHide() {
+  $('ai-key').value = '';
+  $('ai-key').type = 'password';
+  $('ai-eye-state').textContent = '';
+  _aiKeyShown = false;
+}
+
 async function saveAI() {
   try {
     const c = await api('/api/config');       // 全量透传 (key 空后端自动保留)
     c.ai = c.ai || {};
     const key = $('ai-key').value.trim();
-    c.ai.model = $('ai-model').value.trim() || 'GLM-5.3';
+    c.ai.base_url = $('ai-base').value.trim();
+    c.ai.model = $('ai-model').value.trim();
     if (key) c.ai.api_key = key;
     else delete c.ai.api_key;                  // 空 → 后端保留旧值
     c.ai.prompt = $('ai-prompt').value;
@@ -1053,7 +920,7 @@ async function saveAI() {
     const scn = (c.scenarios || []).find(s => s.name === c.active_scenario);
     if (scn) scn.ai_keywords = kws;
     await api('/api/config', {method:'PUT', body: JSON.stringify(c)});
-    toast('AI 配置已保存 ✓'); aiCfgLoad(); loadStatus();
+    toast('AI 配置已保存 ✓'); aiEyeHide(); aiCfgLoad(); loadStatus();
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
 }
 

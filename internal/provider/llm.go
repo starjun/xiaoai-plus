@@ -32,7 +32,7 @@ func (c *Client) Pick(ctx context.Context, query, candidates string) (string, er
 	}
 	base := c.cfg.BaseURL
 	if base == "" {
-		base = "http://106.53.220.204:8080/v1"
+		base = "https://api.deepseek.com/v1" // M14: 示例兜底 (实际以 config.json / 面板配置为准)
 	}
 	// 选歌模型: 独立配置 (ai.pick_model, 用户指定 GLM-5.3-Flash); 空=退回对话模型
 	model := c.cfg.PickModel
@@ -40,7 +40,7 @@ func (c *Client) Pick(ctx context.Context, query, candidates string) (string, er
 		model = c.cfg.Model
 	}
 	if model == "" {
-		model = "GLM-5.3"
+		model = "deepseek-chat"
 	}
 	sys := "你是音乐点唱台的选曲器。用户说想听的歌，你从候选列表里挑最匹配的那条。" +
 		"要点： 歌名与用户说的对得上（含专辑/别名的常见写法）；" +
@@ -100,11 +100,11 @@ func (c *Client) Chat(ctx context.Context, query string) (string, error) {
 	}
 	base := c.cfg.BaseURL
 	if base == "" {
-		base = "http://106.53.220.204:8080/v1"
+		base = "https://api.deepseek.com/v1" // M14: 示例兜底 (实际以 config.json / 面板配置为准)
 	}
 	model := c.cfg.Model
 	if model == "" {
-		model = "GLM-5.3"
+		model = "deepseek-chat"
 	}
 	prompt := c.cfg.Prompt
 	if prompt == "" {
