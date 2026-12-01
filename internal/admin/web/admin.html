@@ -312,7 +312,10 @@
     <h2>小米账号 <span class="r" id="acc-state"></span></h2>
     <div class="grid2">
       <div><label class="fl">手机号 / 账号</label><input class="txt" id="acc-user" placeholder="138…"></div>
-      <div><label class="fl">登录密码 <span class="hint">(账号登录兜底用)</span></label><input class="txt" id="acc-pass" type="text" autocomplete="off"></div>
+      <div><label class="fl">登录密码
+        <button class="btn ghost sm" type="button" onclick="accEye()" title="显示 / 隐藏密码" style="padding:1px 7px;font-size:12px">👁</button>
+        <span class="hint" id="acc-eye-state"></span></label>
+        <input class="txt" id="acc-pass" type="password" autocomplete="off"></div>
       <div><label class="fl">钉钉 Webhook <span class="hint">(可选)</span></label><input class="txt" id="acc-dthook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
       <div><label class="fl">钉钉加签密钥 <span class="hint">(可选)</span></label><input class="txt" id="acc-dtsec" autocomplete="off"></div>
       <div><label class="fl">ntfy 服务器 <span class="hint">(可选; 空 = 公共 ntfy.sh)</span></label><input class="txt" id="acc-ntfyserver" placeholder="https://ntfy.sh"></div>
@@ -682,6 +685,13 @@ async function saveAccount() {
   try { await api('/api/account', {method:'POST', body: JSON.stringify(body)});
     toast('账号配置已保存 ✓'); loadAuth();
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
+}
+
+/* M14.2: 小米账号密码小眼睛 — 本地 toggle (loadAuth 已回填真值, 无需再调 API) */
+function accEye() {
+  const el = $('acc-pass');
+  if (el.type === 'password') { el.type = 'text'; $('acc-eye-state').textContent = '已显示'; }
+  else { el.type = 'password'; $('acc-eye-state').textContent = ''; }
 }
 
 async function testNtfy() {
