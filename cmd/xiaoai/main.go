@@ -195,7 +195,8 @@ func main() {
 		// M7: 全链从热状态容器读配置 (管理页改动即时生效)
 		eng := state.Engine()
 		op, arg, ok := eng.Match(q, pl.IsPlaying())
-		if ok && !state.EnabledMusic() {
+		// M16.2: stop 族永不拦 — 音乐服务开关(面板误关/场景切换)不能封死「关机/停止」逃生门
+		if ok && op != command.OpStop && op != command.OpStopAfter && !state.EnabledMusic() {
 			state.HitReject()
 			log.Printf("服务开关拦截(音乐): %q", q)
 			return

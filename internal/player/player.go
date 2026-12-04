@@ -40,7 +40,8 @@ type Player struct {
 	loop     string // one/all/seq/sin/random
 	playing  bool
 	stopCh   chan struct{}
-	stopped  func()            // 播放停止回调(触发台)
+	stopped  func() // 播放停止回调(触发台)
+	epoch    uint64 // M16.2: 会话代数 — Stop 时翻转, 在飞的续推 goroutine 到点即死于代数比对
 	stopAft  map[chan struct{}]struct{} // M15: 存活的定时停止集合 (重复喊即全数作废, 只认最新)
 	snapPath string // B案: 队列快照路径 (空=不持久化)
 	aiPickOn func() bool // M14: AI 选歌开关热读; nil=开 (Music.AIPick 默认开)
@@ -139,7 +140,7 @@ func (p *Player) PlayList(ctx context.Context, songs []music.Song, listName stri
 	p.q = songs
 	p.cur = 0
 	p.mu.Unlock()
-	return p.playCurrent(ctx, listName)
+	return p.playCurrent(ctx, listName, 0)
 }
 
 // M12.2: 后台搜索加歌 — 追加到队列尾
@@ -155,7 +156,7 @@ func (p *Player) Append(ctx context.Context, songs []music.Song, listName string
 	p.mu.Unlock()
 	if wasIdle {
 		p.cur = 0
-		return p.playCurrent(ctx, listName) // 快照在 playCurrent 内落盘
+		return p.playCurrent(ctx, listName, 0) // 快照在 playCurrent 内落盘
 	}
 	p.saveSnap()
 	return nil
@@ -172,8 +173,13 @@ func (p *Player) URL(s music.Song) string {
 }
 
 // playCurrent: 推当前曲 URL 到音箱 (D2: 先 silence 防哑)
-func (p *Player) playCurrent(ctx context.Context, listName string) error {
+func (p *Player) playCurrent(ctx context.Context, listName string, epoch uint64) error {
 	p.mu.Lock()
+	// M16.2: 停止后窜入的死世代续推 (epoch!=0 且不匹配) 一律拒推 — 关机后队列永不复活的最后一道闸
+	if epoch != 0 && epoch != p.epoch {
+		p.mu.Unlock()
+		return fmt.Errorf("死世代拒推: epoch=%d now=%d listName=%s", epoch, p.epoch, listName)
+	}
 	if p.cur >= len(p.q) || p.cur < 0 {
 		p.mu.Unlock()
 		return fmt.Errorf("out of range")
@@ -197,6 +203,8 @@ func (p *Player) playCurrent(ctx context.Context, listName string) error {
 }
 
 // scheduleNext: 按时长调度下一首 (D4 跳拍护栏: duration<5s 视为坏流, 直接推下一首即跳过)
+// M16.2: 捕获会话代数 epoch — 「完全关闭」语义核心。Stop 时代数翻转,
+// 在飞续推 goroutine 到点后死于代数比对, 关机后队列永不复活 (原竞缝: guard 过→unlock→playCurrent)
 func (p *Player) scheduleNext(durSeconds int) {
 	p.mu.Lock()
 	if p.stopped != nil {
@@ -211,6 +219,7 @@ func (p *Player) scheduleNext(durSeconds int) {
 	p.stopped = func() { close(done) }
 	q := p.q
 	cur := p.cur
+	myEpoch := p.epoch
 	p.mu.Unlock()
 
 	go func() {
@@ -222,14 +231,17 @@ func (p *Player) scheduleNext(durSeconds int) {
 		case <-t.C:
 		}
 		p.mu.Lock()
-		if !p.playing || p.stopped == nil {
+		if !p.playing || p.stopped == nil || p.epoch != myEpoch {
 			p.mu.Unlock()
+			if p.epoch != myEpoch {
+				log.Printf("[epoch] 世代 %d 在飞续推死于代数 %d (会话已被停止终结)", myEpoch, p.epoch)
+			}
 			return
 		}
 		switch p.loop {
 		case "one":
 			p.mu.Unlock()
-			_ = p.playCurrent(context.Background(), "loop_one")
+			_ = p.playCurrent(context.Background(), "loop_one", myEpoch)
 			return
 		case "sin": // 单曲播放: 播完即停
 			p.playing = false
@@ -252,7 +264,7 @@ func (p *Player) scheduleNext(durSeconds int) {
 			}
 		}
 		p.mu.Unlock()
-		_ = p.playCurrent(context.Background(), "queue")
+		_ = p.playCurrent(context.Background(), "queue", myEpoch)
 	}()
 }
 
@@ -267,7 +279,7 @@ func (p *Player) Next(ctx context.Context) error {
 	}
 	p.cur = (p.cur + 1) % len(p.q)
 	p.mu.Unlock()
-	return p.playCurrent(ctx, "next")
+	return p.playCurrent(ctx, "next", 0)
 }
 
 func (p *Player) Prev(ctx context.Context) error {
@@ -278,7 +290,7 @@ func (p *Player) Prev(ctx context.Context) error {
 	}
 	p.cur = (p.cur - 1 + len(p.q)) % len(p.q)
 	p.mu.Unlock()
-	return p.playCurrent(ctx, "prev")
+	return p.playCurrent(ctx, "prev", 0)
 }
 
 func (p *Player) SetLoop(mode string) {
@@ -290,13 +302,25 @@ func (p *Player) SetLoop(mode string) {
 
 func (p *Player) Stop(ctx context.Context) error {
 	p.mu.Lock()
+	wasPlaying := p.playing
 	p.playing = false
+	p.epoch++ // M16.2: 代数翻转 — 在飞的一切续推 goroutine 到点后死于代数比对 (关机后队列永不复活)
 	if p.stopped != nil {
 		p.stopped()
 		p.stopped = nil
 	}
 	p.mu.Unlock()
 	p.clearSnap() // B案: 主动叫停=会话终结, 不留恢复点
+	// M16.2 固件级保险 (xiaomusic enable_force_stop 同思路): MiNA 单条 stop 对活跃拉流会话
+	// 偶有不彻底 — 先推 1s 静音终结媒体会话, 再 stop 清队列。仅在会话活跃时执行, 无会话喊关机不打嗝。
+	if wasPlaying {
+		sil := fmt.Sprintf("%s:%d/silence.mp3", p.cfg.Host, p.cfg.Port)
+		if err := p.minaCl.PlayURL(ctx, p.dev.DeviceID, sil, 2); err != nil {
+			log.Printf("[force_stop] 静音覆盖失败(继续常规 stop): %v", err)
+		} else {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
 	return p.minaCl.Stop(ctx, p.dev.DeviceID)
 }
 
@@ -422,7 +446,7 @@ func (p *Player) Restore(ctx context.Context) error {
 	p.mu.Unlock()
 	head := st.Queue[st.Cur]
 	log.Printf("B案 恢复: 队列 %d 首 (#%d %s - %s), loop=%s", len(st.Queue), st.Cur+1, head.Name, head.Artist, st.Loop)
-	if err := p.playCurrent(ctx, "restore"); err != nil {
+	if err := p.playCurrent(ctx, "restore", 0); err != nil {
 		log.Printf("B案 恢复播放失败(设备离线?): 清队列冷置: %v", err)
 		p.mu.Lock()
 		p.q = nil
