@@ -51,8 +51,56 @@ func TestM15XiaomusicParity(t *testing.T) {
 			t.Errorf("Match(%q)=(%q,%q,%v) want (%q,%q,%v)", c.q, op, arg, ok, c.op, c.arg, c.ok)
 		}
 	}
-	// 完全匹配裸「分钟后关机」已被护栏挡 → 再验一次 isPlaying=false 时 stop 族不误停
-	if _, _, ok := e.Match("关闭", false); ok {
-		t.Error("未播放时「关闭」不应触发 stop")
+	// 完全匹配裸「分钟后关机」已被护栏挡 → 再验完全关闭语义: 未播放时 stop 族也必命中 (M16 取代旧降权断言)
+	if op, _, ok := e.Match("关闭", false); !ok || op != OpStop {
+		t.Errorf("未播放时「关闭」应命中 stop (完全关闭语义), got (%q,%v)", op, ok)
+	}
+}
+
+// TestM16FullStop: "完全关闭"语义 — 喊「关机」不依赖我方播放状态, 任何状态必命中 stop
+func TestM16FullStop(t *testing.T) {
+	e := NewEngine()
+	// 未播放时 stop 族完全匹配也必须命中 (原生电台/蓝牙/状态失同步全该死)
+	for _, q := range []string{"关机", "关闭", "退出", "别放了", "音乐关掉", "停止"} {
+		op, _, ok := e.Match(q, false)
+		if !ok || op != OpStop {
+			t.Errorf("Match(%q, isPlaying=false)=(%q,%v) want (stop,true) — 完全关闭语义被违", q, op, ok)
+		}
+	}
+	// 口语反序/央求词形 (模糊含入; stop 键 arg 取 after, 恒空)
+	cases := []struct {
+		q, op, arg string
+		ok         bool
+	}{
+		{"把音乐关掉", OpStop, "", true},    // 「音乐关掉」正中
+		{"麻烦别放了", OpStop, "", true},    // 「别放了」正中
+		{"我不听了", OpStop, "", true},      // 「不听了」正中
+		{"小爱同学别唱了", OpStop, "", true}, // 「别唱了」正中
+	}
+	for _, c := range cases {
+		op, arg, ok := e.Match(c.q, true)
+		if ok != c.ok || op != c.op || arg != c.arg {
+			t.Errorf("Match(%q)=(%q,%q,%v) want (%q,%q,%v)", c.q, op, arg, ok, c.op, c.arg, c.ok)
+		}
+	}
+	// 长句误伤护栏仍在: 没播时长句含「关机」不得截胡 (疑问句保护)
+	if _, _, ok := e.Match("关机怎么叫你取消呢", false); ok {
+		t.Error("未播放长句「关机怎么叫你取消呢」不应触发")
+	}
+}
+
+// TestM16BareWordExcludes: 兜底黑名单 — 控制/工具意图永不当歌名 (《取消-郑浩》《四点半》惨案反制)
+func TestM16BareWordExcludes(t *testing.T) {
+	banned := []string{"取消这个歌曲", "四点半提醒我", "别放这首歌", "帮我关掉音乐", "闭嘴"}
+	for _, q := range banned {
+		if LooksLikeSongName(q) {
+			t.Errorf("LooksLikeSongName(%q)=true — 控制意图混进歌名兜底!", q)
+		}
+	}
+	// 真歌名不受黑名单误伤
+	for _, q := range []string{"晴天", "突然好想你", "七里香"} {
+		if !LooksLikeSongName(q) {
+			t.Errorf("LooksLikeSongName(%q)=false — 真歌名被误伤!", q)
+		}
 	}
 }

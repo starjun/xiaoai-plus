@@ -29,6 +29,7 @@ var defaultOrder = []string{
 	"分钟后关机",
 	"下一首", "上一首", "单曲循环", "全部循环", "随机播放", "单曲播放", "顺序播放",
 	"关机", "暂停", "停止", "停止播放", "关闭", "退出", "关掉音乐",
+	"音乐关掉", "歌关掉", "别放了", "不要放了", "不听了", "别唱了", // M16: 口语反序/央求词形
 	"在线播放", "在线歌单", "搜索歌单", "搜索歌曲", "播放歌单", "播放歌手", "搜索歌手",
 	"云音乐播放", "云音乐放首歌", "云音乐放", "云音乐来首", "云音乐点播",
 	"在线音乐播放", "在线音乐放首歌", "在线音乐放", "在线音乐来首", "在线音乐点播",
@@ -41,6 +42,8 @@ var defaultDict = map[string]string{
 	"单曲播放": OpLoopSin, "顺序播放": OpLoopSeq,
 	"关机": OpStop, "暂停": OpStop, "停止": OpStop, "停止播放": OpStop,
 	"关闭": OpStop, "退出": OpStop, "关掉音乐": OpStop,
+	"音乐关掉": OpStop, "歌关掉": OpStop, "别放了": OpStop, "不要放了": OpStop,
+	"不听了": OpStop, "别唱了": OpStop, // M16: 口语反序/央求词形
 	// M15: 对标 xiaomusic 默认指令 — 参数前置族与 stop 变体族
 	"分钟后关机": OpStopAfter,
 	"在线播放": OpOnlinePlay,
@@ -111,9 +114,9 @@ func (e *Engine) Match(query string, isPlaying bool) (string, string, bool) {
 	}
 	// 完全匹配
 	if op, yes := e.dict[q]; yes {
-		if op == OpStop && !isPlaying {
-			return "", "", false // 没在播, 不误停
-		}
+		// M16: stop 族完全匹配无条件放行 —— "完全关闭"语义:
+		// 喊「关机」不依赖我方播放状态 (没播时也要停: 原生电台/蓝牙/状态失同步全该死);
+		// Stop 幂等, 误喊无副作用。长句误伤防护由模糊分支的 after 护栏承接。
 		// A5 空参护栏同样适用于完全匹配: 「云音乐放首歌」等裸动词族
 		// arg 恒空 → 若 online_play 放行会空关键词打三方搜索 (M6 切流日抓的真 bug)
 		if op == OpOnlinePlay {

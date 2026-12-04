@@ -256,9 +256,18 @@ func main() {
 			_ = cl.TTS(ctx, dev.DeviceID, fmt.Sprintf("好的，%d分钟后停止播放", mins))
 			log.Printf("[stop_after] %d 分钟后停止 (arg=%q)", mins, arg)
 			pl.StopAfter(time.Duration(mins) * time.Minute)
-		case command.OpStop:
-			_ = pl.Stop(ctx)
-			log.Print("已停止")
+		case command.OpStop: // M16: "完全关闭"语义 — stop 失败必重试一次 (mina 云端抖动不让堵)
+			if err := pl.Stop(ctx); err != nil {
+				log.Printf("停止失败(重试前): %v", err)
+				time.Sleep(1500 * time.Millisecond)
+				if err2 := pl.Stop(ctx); err2 != nil {
+					log.Printf("停止重试仍失败: %v (声音可能还在响!)", err2)
+				} else {
+					log.Print("已停止 (重试成功)")
+				}
+			} else {
+				log.Print("已停止")
+			}
 		case command.OpNext:
 			if err := pl.Next(ctx); err != nil {
 				log.Printf("[next] %v", err) // 2026-11-28 教训: 吞错=静默死
