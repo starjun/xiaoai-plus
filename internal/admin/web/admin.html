@@ -12,8 +12,7 @@
     --ok: #16a34a; --ok-weak: #f0fdf4; --err: #dc2626; --line: #e4e4e7; --line-2: #f0f0f2;
     --radius: 12px; --mono: ui-monospace, "SF Mono", Menlo, monospace;
   }
-  #ai-mode-seg button.on { background: var(--accent); color: #fff; font-weight: 700; border-color: var(--accent); }
-  #ai-mode-seg button.on::after { content: " ✓"; }
+  #ai-mode-sel { font-weight: 600; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { -webkit-text-size-adjust: 100%; }
   body {
@@ -473,10 +472,10 @@
     <h2>大模型 <span class="r pill" id="ai-pill">–</span></h2>
     <div style="margin-top:2px"><label class="fl">对话模式
         <span class="pill" id="ai-mode-now" style="margin-left:8px;background:var(--ok-weak);color:var(--ok);font-weight:700">–</span></label>
-      <span class="seg" id="ai-mode-seg" style="margin-top:6px">
-        <button data-m="qwenpaw" onclick="aiModeSet('qwenpaw')">QwenPaw Agent 回话</button>
-        <button data-m="direct" onclick="aiModeSet('direct')">原生 AI API 直调</button>
-      </span>
+      <select class="sel" id="ai-mode-sel" style="width:auto;margin-top:6px;margin-left:0" onchange="aiModeSet(this.value)">
+        <option value="qwenpaw">QwenPaw Agent 回话</option>
+        <option value="direct">原生 AI API 直调</option>
+      </select>
       <p class="hint" style="margin-top:7px"><span class="pill" id="ai-route-pill" style="background:var(--line-2);color:var(--sub)">启动后未对话</span>
         <span id="ai-route-note" style="margin-left:6px">Agent 回话: 提问转发本机 QwenPaw (带工具/记忆/技能), 不可达自动降级 API 直调; 直调: 提问直接发下方 API 配置。</span></p>
     </div>
@@ -989,12 +988,11 @@ async function saveAI() {
   } catch (e) { toast('保存失败: ' + e.message, 3200); }
 }
 
-/* M14: 对话模式 segment 状态机 */
+/* M14: 对话模式 — 原生 select 下拉 (Safari/iPhone deselect 说一致, 弃 tab) */
 let AiMode = 'direct';
 function aiModeSet(m) {
   AiMode = m;
-  document.querySelectorAll('#ai-mode-seg button').forEach(b =>
-    b.classList.toggle('on', b.dataset.m === m));
+  $('ai-mode-sel').value = m; // 下拉选中态由 option 自持, 覆盖初载与手选
   $('ai-console-wrap').style.display = m === 'qwenpaw' ? '' : 'none';
   const now = $('ai-mode-now');
   if (m === 'qwenpaw') {
