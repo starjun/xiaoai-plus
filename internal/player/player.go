@@ -40,7 +40,8 @@ type Player struct {
 	loop     string // one/all/seq/sin/random
 	playing  bool
 	stopCh   chan struct{}
-	stopped  func() // 播放停止回调(触发台)
+	stopped  func()            // 播放停止回调(触发台)
+	stopAft  map[chan struct{}]struct{} // M15: 存活的定时停止集合 (重复喊即全数作废, 只认最新)
 	snapPath string // B案: 队列快照路径 (空=不持久化)
 	aiPickOn func() bool // M14: AI 选歌开关热读; nil=开 (Music.AIPick 默认开)
 
@@ -297,6 +298,42 @@ func (p *Player) Stop(ctx context.Context) error {
 	p.mu.Unlock()
 	p.clearSnap() // B案: 主动叫停=会话终结, 不留恢复点
 	return p.minaCl.Stop(ctx, p.dev.DeviceID)
+}
+
+// StopAfter: N分钟后关机 (M15, 对标 xiaomusic stop_after_minute)。
+// 取消式: 重复设置时旧定时全体作废只认最新; Stop 后再喊则立即重设 (体验对齐"设闹钟")。
+// ManualStop 由真实停止操作调用, 作废一切未到点的定时。
+func (p *Player) StopAfter(d time.Duration) {
+	p.mu.Lock()
+	cancelAll := p.stopAft
+	p.stopAft = nil
+	p.mu.Unlock()
+	for ch := range cancelAll {
+		close(ch)
+	}
+	ch := make(chan struct{})
+	p.mu.Lock()
+	if p.stopAft == nil {
+		p.stopAft = map[chan struct{}]struct{}{}
+	}
+	p.stopAft[ch] = struct{}{}
+	p.mu.Unlock()
+	go func() {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			p.mu.Lock()
+			delete(p.stopAft, ch)
+			p.mu.Unlock()
+			if err := p.Stop(context.Background()); err != nil {
+				log.Printf("[stop_after] 定时 %s 到点停止失败: %v", d, err)
+			} else {
+				log.Printf("[stop_after] 定时 %s 到点, 已自动停止播放", d)
+			}
+		case <-ch: // 被新一轮设置作废
+		}
+	}()
 }
 
 func (p *Player) IsPlaying() bool {

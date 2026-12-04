@@ -18,15 +18,18 @@ const (
 	OpLoopRandom = "loop_random" // 随机播放
 	OpLoopSin    = "loop_sin"   // 单曲播放(播完即停)
 	OpLoopSeq    = "loop_seq"    // 顺序播放
+	OpStopAfter  = "stop_after"  // N分钟后关机 (参数前置, 对标 xiaomusic)
 )
 
 // 匹配顺序 = 旧栈 setting.json key_match_order 摘录 (仅 M3a 已实现 op;
 // 分钟后关机/歌单/收藏等 M3b 落地后按旧栈原位补入)。
 // 关键顺序原则: 控制类在前, online 族动词条在前、裸词「云音乐/在线音乐」殿后 (A2: 防动词粘进歌名)。
+// 「分钟后关机」必须排「关机」前: 「30分钟后关机」若先被「关机」模糊命中会被误判成停止 (M15)。
 var defaultOrder = []string{
+	"分钟后关机",
 	"下一首", "上一首", "单曲循环", "全部循环", "随机播放", "单曲播放", "顺序播放",
-	"关机", "暂停", "停止", "停止播放",
-	"在线播放",
+	"关机", "暂停", "停止", "停止播放", "关闭", "退出", "关掉音乐",
+	"在线播放", "在线歌单", "搜索歌单", "搜索歌曲", "播放歌单", "播放歌手", "搜索歌手",
 	"云音乐播放", "云音乐放首歌", "云音乐放", "云音乐来首", "云音乐点播",
 	"在线音乐播放", "在线音乐放首歌", "在线音乐放", "在线音乐来首", "在线音乐点播",
 	"云音乐", "在线音乐", // 裸词殿后 (2026-11-28 补丁)
@@ -37,7 +40,12 @@ var defaultDict = map[string]string{
 	"单曲循环": OpLoopOne, "全部循环": OpLoopAll, "随机播放": OpLoopRandom,
 	"单曲播放": OpLoopSin, "顺序播放": OpLoopSeq,
 	"关机": OpStop, "暂停": OpStop, "停止": OpStop, "停止播放": OpStop,
+	"关闭": OpStop, "退出": OpStop, "关掉音乐": OpStop,
+	// M15: 对标 xiaomusic 默认指令 — 参数前置族与 stop 变体族
+	"分钟后关机": OpStopAfter,
 	"在线播放": OpOnlinePlay,
+	"在线歌单": OpOnlinePlay, "搜索歌单": OpOnlinePlay, "播放歌单": OpOnlinePlay,
+	"搜索歌曲": OpOnlinePlay, "播放歌手": OpOnlinePlay, "搜索歌手": OpOnlinePlay,
 	"云音乐播放": OpOnlinePlay, "云音乐放首歌": OpOnlinePlay,
 	"云音乐放": OpOnlinePlay, "云音乐来首": OpOnlinePlay, "云音乐点播": OpOnlinePlay,
 	"在线音乐播放": OpOnlinePlay, "在线音乐放首歌": OpOnlinePlay,
@@ -45,8 +53,13 @@ var defaultDict = map[string]string{
 	"云音乐": OpOnlinePlay, "在线音乐": OpOnlinePlay,
 }
 
-// 参数取前缀的 opkey (旧栈 KEY_WORD_ARG_BEFORE_DICT; 当前仅 "分钟后关机",M3b)
-var argBefore = map[string]bool{}
+// 参数取前缀的 opkey (旧栈 KEY_WORD_ARG_BEFORE_DICT; M15 启用「分钟后关机」)
+var argBefore = map[string]bool{
+	"分钟后关机": true,
+}
+
+// stop_after 的合法参数形态: 纯数字 1~3 位 (「30分钟后关机」argBefore 取前缀=「30」; 「分钟」二字已在 opkey 内)
+var stopAfterArgRe = regexp.MustCompile(`^\d{1,3}$`)
 
 // Engine: 线程安全只读
 type Engine struct {
@@ -67,6 +80,7 @@ func NewEngineFromConfig(wordDict map[string]string, matchOrder []string) *Engin
 	valid := map[string]bool{
 		OpOnlinePlay: true, OpStop: true, OpNext: true, OpPrev: true,
 		OpLoopOne: true, OpLoopAll: true, OpLoopRandom: true, OpLoopSin: true, OpLoopSeq: true,
+		OpStopAfter: true,
 	}
 	dict := make(map[string]string, len(wordDict))
 	var order []string
@@ -105,6 +119,10 @@ func (e *Engine) Match(query string, isPlaying bool) (string, string, bool) {
 		if op == OpOnlinePlay {
 			return "", "", false
 		}
+		// M15: 「分钟后关机」裸四字无数字参数 → 不触发 (main 层 Atoi 也会拒绝, 双保险)
+		if op == OpStopAfter {
+			return "", "", false
+		}
 		return op, "", true
 	}
 	// 模糊匹配: 按序 (.*)(opkey)(.*)
@@ -132,6 +150,12 @@ func (e *Engine) Match(query string, isPlaying bool) (string, string, bool) {
 		}
 		if op == OpStop && !isPlaying && after != "" {
 			continue // "XX停止" 在未播放时忽略
+		}
+		// M15: 分钟后关机 — 参数前置, arg=pre; 无数字参数时跳过
+		if op == OpStopAfter {
+			if arg == "" || !stopAfterArgRe.MatchString(arg) {
+				continue
+			}
 		}
 		return op, arg, true
 	}

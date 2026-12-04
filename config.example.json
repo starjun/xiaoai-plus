@@ -25,7 +25,17 @@
       "暂停": "stop",
       "停止": "stop",
       "停止播放": "stop",
+      "关闭": "stop",
+      "退出": "stop",
+      "关掉音乐": "stop",
+      "分钟后关机": "stop_after",
       "在线播放": "online_play",
+      "在线歌单": "online_play",
+      "搜索歌单": "online_play",
+      "搜索歌曲": "online_play",
+      "播放歌单": "online_play",
+      "播放歌手": "online_play",
+      "搜索歌手": "online_play",
       "云音乐播放": "online_play",
       "云音乐放首歌": "online_play",
       "云音乐放": "online_play",
@@ -40,6 +50,7 @@
       "在线音乐": "online_play"
     },
     "match_order": [
+      "分钟后关机",
       "下一首",
       "上一首",
       "单曲循环",
@@ -51,7 +62,16 @@
       "暂停",
       "停止",
       "停止播放",
+      "关闭",
+      "退出",
+      "关掉音乐",
       "在线播放",
+      "在线歌单",
+      "搜索歌单",
+      "搜索歌曲",
+      "播放歌单",
+      "播放歌手",
+      "搜索歌手",
       "云音乐播放",
       "云音乐放首歌",
       "云音乐放",
@@ -77,10 +97,8 @@
   "account": {
     "username": "<小米账号手机号, 可空>",
     "password": "<小米账号密码, 可空>",
-
     "dingtalk_webhook": "<钉钉群机器人 webhook, 可空>",
     "dingtalk_secret": "<钉钉加签密钥, 可空>",
-
     "ntfy_server": "",
     "ntfy_topic": "<32+位随机串; 手机装 ntfy App 订阅同名 topic, 可空>",
     "ntfy_token": ""

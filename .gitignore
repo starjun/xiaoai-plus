@@ -11,3 +11,4 @@ state/
 # M14.3 后补充: 项目记忆与产物二进制绝不入库
 MEMORY.md
 /xiaoai
+/bin/

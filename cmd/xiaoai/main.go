@@ -10,6 +10,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strconv"
 	"log"
 	"net"
 	"net/http"
@@ -246,6 +247,15 @@ func main() {
 				log.Printf("online_play 失败: %v", err)
 			}
 			cancel()
+		case command.OpStopAfter: // M15: 「30分钟后关机」 argBefore → arg=分钟数 (已过 Go 正则校验)
+			mins, err := strconv.Atoi(strings.TrimSuffix(arg, "分钟"))
+			if err != nil || mins < 1 || mins > 16*60 {
+				log.Printf("[stop_after] 拒绝非法参数 %q", arg)
+				break
+			}
+			_ = cl.TTS(ctx, dev.DeviceID, fmt.Sprintf("好的，%d分钟后停止播放", mins))
+			log.Printf("[stop_after] %d 分钟后停止 (arg=%q)", mins, arg)
+			pl.StopAfter(time.Duration(mins) * time.Minute)
 		case command.OpStop:
 			_ = pl.Stop(ctx)
 			log.Print("已停止")
