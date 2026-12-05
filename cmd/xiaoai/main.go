@@ -214,23 +214,13 @@ func main() {
 				go aiChat(ctx, state, state.AIClient(), cl, dev, kw, rest, state.Cfg().Confirm, state.Cfg().AI)
 				return
 			}
-			// [patch 2026-11-28 笑看风云案-三案] 裸词兜底: 小爱 NLU 有时吞掉口令词、
-			// 对话记录只上报歌名("笑看风云"), 过门槛的未匹配文本视作歌名试播;
-			// 搜索无结果静默放行(小爱原生兜底), 零副作用自限。
-			// [patch 2026-11-28 七里香案] 动式剥头兜底: ASR 吞 "AI" 前缀后
-			// "播放周杰伦的七里香" 类自然句型落到这; 剥动词把余料整串交搜索链
-			// (类目词自动整单, 具体歌 top1; 管理词/空料全拒, 保护生僻口令不误伤)
-			if kw := command.StripPlayVerbs(q); kw != "" {
-				op, arg = command.OpOnlinePlay, kw
-				log.Printf("[动式兜底] %q → op=online_play arg=%q", q, arg)
-			} else if command.LooksLikeSongName(q) {
-				op, arg = command.OpOnlinePlay, q
-				log.Printf("[裸词兜底] %q → op=online_play arg=%q", q, arg)
-			} else {
-				state.HitMiss()
-				log.Printf("口令未匹配: %q", q)
-				return
-			}
+			// [2026-12-05 用户拍板] 兜底层整体下线 (动式剥头 StripPlayVerbs +
+			// 裸词 LooksLikeSongName 两分支停用): 词表与 AI 触发词之外的句子
+			// 一律放行小爱原生, 不做意图猜测。("播放晚安妈妈讲故事"被当歌名
+			// 播成《听妈妈讲故事》案; 11-28 两 patch 函数文件保留可供回迁)
+			state.HitMiss()
+			log.Printf("口令未匹配: %q", q)
+			return
 		}
 		state.HitMusic()
 		log.Printf("口令命中: %q → op=%s arg=%q", q, op, arg)
